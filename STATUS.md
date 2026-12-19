@@ -46,11 +46,9 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - **Load Save (`__dynamic_cast`):** 100% resolvido! Implementado `__dynamic_cast` Itanium C++ ABI em `runtime/src/hle_libc.c`.
    - **Crash handler (`main.c`):** handler para `SIGSEGV`/`SIGBUS`/`SIGABRT` com `guest pc`/`lr`/`x0..x2` e `backtrace()`.
    - **`nn::os::MultiWait` (`hle_nn_os.c`):** implementado (`InitializeMultiWait`, `FinalizeMultiWait`, `InitializeMultiWaitHolder`, `FinalizeMultiWaitHolder`, `LinkMultiWaitHolder`, `UnlinkMultiWaitHolder`, `WaitAny`, `TimedWaitAny`).
-   - **WIP `movie::Decoder` (`runtime/src/hle_movie.c`):** substituído o stub de `dispatch.c` por decoder VP9 via FFmpeg (`libavcodec`/`libswscale`, `AV_CODEC_ID_VP9`). Os vídeos do jogo são CRIWARE Sofdec2 `.usm` VP9 (`MV_Opening_vp9.usm`, `MV_Title_vp9.usm`). Já abre `Decoder(type=3, outFmt=4)` (`1920x1080`), registra eventos e inicia `ManaSwitchDecoderWatchThread`.
+   - **`movie::Decoder` (`runtime/src/hle_movie.c`):** 100% funcional via FFmpeg (`AV_CODEC_ID_VP9` + `sws_scale` NV12)! Corrigida a ordem real dos 17 slots da vtable de `subsdk0` (`0x7100523998`). Validado em headless decodificando frames `1920x1080` VP9 continuamente sem crashes.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Finalizar `movie::Decoder` (background do menu e introdução):**
-   - `hle_movie.c` já abre o decoder VP9 (`type=3`, `outFmt=4`, `1920x1080`), registra eventos e sobe `ManaSwitchDecoderWatchThread`.
-   - Bloqueio atual: logo após `GetOutputFormat` (`0x7100124798`) chamar `MediaData::SetInt32`, `f_7101bc92a0` dá `SIGSEGV` em `0x7fXX00000468` (`0x438 = 1080` + `0x30`, altura vazando para os 32 bits baixos de um ponteiro). Próximo passo: inspecionar o `MediaData` / `AMessage` passado em `GetOutputFormat` e liberar `Start()` -> `SendInputBufferForDecode()` -> renderização NV12.
+1. **Validar vídeos (background do menu inicial e introdução) no desktop.**
 2. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
 3. **Limpeza de logs temporários:**

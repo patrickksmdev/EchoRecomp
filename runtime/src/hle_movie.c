@@ -102,7 +102,6 @@ static void call_media_set_int32(Cpu *caller, uint64_t media_data, const char *k
     if (!looked) {
         looked = 1;
         fn = loader_find_symbol("_ZN5movie9MediaData8SetInt32EPKci");
-        LOG("[movie] MediaData::SetInt32 = 0x%llx\n", (unsigned long long)fn);
     }
     if (!fn || !media_data) return;
     Cpu sub = *caller;
@@ -321,27 +320,12 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         return 1;
     }
 
-    {
-        static int s_trace = 0;
-        if (s_trace < 40) {
-            s_trace++;
-            LOG("[movie] call pc=0x%llx x1=0x%llx x2=0x%llx x3=0x%llx\n",
-                (unsigned long long)pc, (unsigned long long)c->x[1],
-                (unsigned long long)c->x[2], (unsigned long long)c->x[3]);
-        }
-    }
-
     switch (pc) {
     case 0x7100124770ull: { // Configure(MediaData* format)
         uint64_t fmt = c->x[1];
-        int32_t w = 0, h = 0, stride = 0, sh = 0, cf = 0;
+        int32_t w = 0, h = 0;
         call_media_find_int32(c, fmt, "width", &w);
         call_media_find_int32(c, fmt, "height", &h);
-        call_media_find_int32(c, fmt, "stride", &stride);
-        call_media_find_int32(c, fmt, "slice-height", &sh);
-        call_media_find_int32(c, fmt, "color-format", &cf);
-        LOG("[movie] Configure fmt=0x%llx w=%d h=%d stride=%d sh=%d cf=%d\n",
-            (unsigned long long)fmt, w, h, stride, sh, cf);
         pthread_mutex_lock(&d->lock);
         if (w > 0) d->width = w;
         if (h > 0) d->height = h;
@@ -363,29 +347,19 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
             d->ev_error = LD64(ev + 24);
         }
         pthread_mutex_unlock(&d->lock);
-        LOG("[movie] RegisterClientEvents in=%p out=%p fmt=%p err=%p\n",
-            (void *)(uintptr_t)d->ev_input, (void *)(uintptr_t)d->ev_output,
-            (void *)(uintptr_t)d->ev_format, (void *)(uintptr_t)d->ev_error);
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x7100124798ull: { // GetOutputFormat(MediaData* out)
+    case 0x7100124810ull: { // vt+0x20: GetOutputFormat(MediaData* out)
         uint64_t out_md = c->x[1];
         pthread_mutex_lock(&d->lock);
-        int w = d->width ? d->width : 1920;
-        int h = d->height ? d->height : 1080;
-        int stride = d->stride ? d->stride : align16(w);
-        int slice_h = d->slice_height ? d->slice_height : align16(h);
+        MovieDecoder snap = *d;
         pthread_mutex_unlock(&d->lock);
-        call_media_set_int32(c, out_md, "width", w);
-        call_media_set_int32(c, out_md, "height", h);
-        call_media_set_int32(c, out_md, "stride", stride);
-        call_media_set_int32(c, out_md, "slice-height", slice_h);
-        call_media_set_int32(c, out_md, "color-format", 21);
+        write_format_mediadata(c, &snap, out_md);
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x71001247acull: { // Start()
+    case 0x7100124798ull: { // vt+0x28: Start()
         uint64_t ev_in = 0;
         pthread_mutex_lock(&d->lock);
         if (!d->ctx) decoder_open_codec(d);
@@ -397,8 +371,8 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x71001247c0ull: // Stop()
-    case 0x71001247d4ull: { // Reset()
+    case 0x71001247acull: // vt+0x30: Stop()
+    case 0x71001247c0ull: { // vt+0x38: Reset()
         pthread_mutex_lock(&d->lock);
         d->started = 0;
         if (d->ctx) avcodec_flush_buffers(d->ctx);
@@ -407,7 +381,7 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x71001247e8ull: { // Flush()
+    case 0x71001247d4ull: { // vt+0x40: Flush()
         uint64_t ev_in = 0;
         pthread_mutex_lock(&d->lock);
         if (d->ctx) avcodec_flush_buffers(d->ctx);
@@ -418,7 +392,7 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x71001247fcull: { // AcquireInputBufferIndex(int* index, int* remaining)
+    case 0x7100124860ull: { // vt+0x48: AcquireInputBufferIndex(int* index, int* remaining)
         uint64_t idx_p = c->x[1], rem_p = c->x[2];
         pthread_mutex_lock(&d->lock);
         int idx = q_pop(d->free_in, &d->free_in_head, &d->free_in_cnt, NUM_IN_BUFS);
@@ -433,7 +407,7 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x7100124810ull: { // GetInputBuffer(int index, Buffer* out)
+    case 0x7100124874ull: { // vt+0x50: GetInputBuffer(int index, Buffer* out)
         int idx = (int)c->x[1];
         uint64_t out_b = c->x[2];
         if (idx < 0 || idx >= NUM_IN_BUFS || !out_b) {
@@ -451,7 +425,7 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x7100124824ull: { // SendInputBufferForDecode(idx, off, size, time_us, flags)
+    case 0x71001247e8ull: { // vt+0x58: SendInputBufferForDecode(idx, off, size, time_us, flags)
         int idx = (int)c->x[1];
         int off = (int)c->x[2];
         int sz = (int)c->x[3];
@@ -466,12 +440,6 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         pthread_mutex_lock(&d->lock);
         if (!d->ctx) decoder_open_codec(d);
         if (d->ctx && sz > 0 && off >= 0 && (size_t)(off + sz) <= d->in_bufs[idx].cap) {
-            static int s_send = 0;
-            if (s_send < 5) {
-                s_send++;
-                LOG("[movie] SendInput #%d: idx=%d off=%d sz=%d pts=%lld flags=0x%x\n",
-                    s_send, idx, off, sz, (long long)pts, flags);
-            }
             memset(d->in_bufs[idx].data + off + sz, 0, AV_INPUT_BUFFER_PADDING_SIZE);
             av_packet_unref(d->pkt);
             d->pkt->data = d->in_bufs[idx].data + off;
@@ -480,18 +448,10 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
             int sr = avcodec_send_packet(d->ctx, d->pkt);
             if (sr == 0 || sr == AVERROR(EAGAIN)) {
                 while (avcodec_receive_frame(d->ctx, d->frame) == 0) {
-                    static int s_frames = 0;
-                    if (s_frames < 5) {
-                        s_frames++;
-                        LOG("[movie] decoded frame #%d: %dx%d fmt=%d pts=%lld\n",
-                            s_frames, d->frame->width, d->frame->height, d->frame->format, (long long)d->frame->pts);
-                    }
                     convert_and_store_frame(d, d->frame, &fmt_changed);
                     got_out = 1;
                     av_frame_unref(d->frame);
                 }
-            } else {
-                LOG("[movie] avcodec_send_packet err=%d\n", sr);
             }
         }
         if (flags & MOVIE_FLAG_EOS) {
@@ -523,7 +483,7 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x7100124838ull: { // AcquireOutputBufferIndex(idx, time_us, flags, remaining)
+    case 0x7100124824ull: { // vt+0x60: AcquireOutputBufferIndex(idx, time_us, flags, remaining)
         uint64_t idx_p = c->x[1], ts_p = c->x[2], fl_p = c->x[3], rem_p = c->x[4];
         pthread_mutex_lock(&d->lock);
         int oi = q_pop(d->ready_out, &d->ready_out_head, &d->ready_out_cnt, NUM_OUT_BUFS);
@@ -546,8 +506,8 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x710012484cull:   // GetOutputBuffer(index, Buffer* out)
-    case 0x710012489cull: { // GetOutputBuffer(index, Buffer* out, MediaData* format)
+    case 0x710012484cull:   // vt+0x68: GetOutputBuffer(index, Buffer* out)
+    case 0x710012489cull: { // vt+0x88: GetOutputBuffer(index, Buffer* out, MediaData* format)
         int oi = (int)c->x[1];
         uint64_t out_b = c->x[2];
         uint64_t out_md = (pc == 0x710012489cull) ? c->x[3] : 0;
@@ -572,7 +532,7 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x7100124860ull: { // GetOutputBufferSize(int* size, int* count)
+    case 0x7100124838ull: { // vt+0x70: GetOutputBufferSize(int* size, int* count)
         uint64_t sz_p = c->x[1], cnt_p = c->x[2];
         pthread_mutex_lock(&d->lock);
         size_t sz = calc_out_frame_size(d);
@@ -582,7 +542,7 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         c->x[0] = MOVIE_OK;
         return 1;
     }
-    case 0x7100124874ull: { // ReleaseOutputBufferIndex(int index)
+    case 0x71001247fcull: { // vt+0x78: ReleaseOutputBufferIndex(int index)
         int oi = (int)c->x[1];
         if (oi >= 0 && oi < NUM_OUT_BUFS) {
             pthread_mutex_lock(&d->lock);
