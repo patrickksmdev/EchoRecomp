@@ -42,14 +42,14 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - `runtime/src/nnsdk/nvn/executor.cpp` (`[font_atlas]`) — mantido `ECHO_TRACE_FRAME=ingame` com `diag_prev_.draws > 600`.
 
    - **Crash de batalha (`too many guest rwlocks`):** `runtime/src/hle_nn_os.c` — `FinalizeReaderWriterLock` era no-op e `g_rwlocks` era um array linear de 32.768 entradas. Migrado para hash table O(1) de 131.072 entradas com tombstone e `pthread_rwlock_destroy` (mesmo padrão de `g_mutexes`).
+   - **Áudio SDL2 (`nn::audio::AudioOut`):** `runtime/src/hle_nn_os.c` — conectado `OpenDefaultAudioOut` / `StartAudioOut` / `StopAudioOut` / `AppendAudioOutBuffer` / `GetReleasedAudioOutBuffer` / `SetAudioOutVolume` / `CloseAudioOut` ao backend SDL2 Audio (`AUDIO_S16SYS`). Validado em headless (`48000 Hz, 2 ch, 1024 samples`, `first AppendAudioOutBuffer: size=4096`).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Validar skill Dystopia / batalha no desktop:**
-   - Crash `0x7104ae4090` já foi resolvido (entrou em batalha a 29.9 fps!). Novo crash `FATAL: too many guest rwlocks` corrigido em `runtime/src/hle_nn_os.c`.
-2. **Jump tables restantes (160/5.937):**
-   - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`. Caso algum novo `unknown target` apareça, estender `tools/fix_jumptables.py` / `tools/gen.py`.
+1. **Validar áudio no desktop** (backend SDL2 `AudioOut` implementado e enviando buffers PCM 48kHz stereo).
+2. **Crash ao dar load no save** (`Continue` direto funciona) — capturar log ao reproduzir no desktop.
 3. **Plano de fundo do menu inicial e cena de introdução pretos:**
-   - A cena de introdução antes de pular fica preta e o fundo do menu inicial não aparece (apenas logo e cursor). Investigar (pode ser vídeo/cutscene em formato não decodificado ou composição para `1920x1080`).
-4. **Áudio:** Ainda sem som.
+   - Causa já identificada em `runtime/src/dispatch.c:116-137`: `movie::Decoder` (`subsdk0`) está stubado retornando erro (`1`) para evitar crash no Stagefright/Android. Investigar formato dos vídeos do jogo e decodificação.
+4. **Jump tables restantes (160/5.937):**
+   - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`. Caso algum novo `unknown target` apareça, estender `tools/fix_jumptables.py` / `tools/gen.py`.
 5. **Limpeza de logs temporários ainda presentes:**
    - `generated/main_100.c`: `[ft_face]`, `[shape_in]`, `[shape_out]`, `[ft_load]`, `[ft_render]`
    - `generated/main_1867.c`: `[tt84_1..3]`, `[fdef]`, `[fdef2]`
