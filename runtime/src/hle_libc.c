@@ -76,7 +76,16 @@ HLE_FUNC("_ZdaPvSt11align_val_t", hle_del_arr_al) { (void)c; }
 HLE_FUNC("memcpy", hle_memcpy) { c->x[0] = (uint64_t)(uintptr_t)memcpy((void *)(uintptr_t)c->x[0], (const void *)(uintptr_t)c->x[1], (size_t)c->x[2]); }
 HLE_FUNC("memmove", hle_memmove) { c->x[0] = (uint64_t)(uintptr_t)memmove((void *)(uintptr_t)c->x[0], (const void *)(uintptr_t)c->x[1], (size_t)c->x[2]); }
 HLE_FUNC("memset", hle_memset) { c->x[0] = (uint64_t)(uintptr_t)memset((void *)(uintptr_t)c->x[0], (int)c->x[1], (size_t)c->x[2]); }
-HLE_FUNC("memcmp", hle_memcmp) { c->x[0] = (uint64_t)(int64_t)memcmp((const void *)(uintptr_t)c->x[0], (const void *)(uintptr_t)c->x[1], (size_t)c->x[2]); }
+HLE_FUNC("memcmp", hle_memcmp) {
+    const void *a = (const void *)(uintptr_t)c->x[0];
+    const void *b = (const void *)(uintptr_t)c->x[1];
+    size_t n = (size_t)c->x[2];
+    if (!a || !b || !n) {
+        c->x[0] = (a == b || !n) ? 0 : (a ? 1 : (uint64_t)-1);
+        return;
+    }
+    c->x[0] = (uint64_t)(int64_t)memcmp(a, b, n);
+}
 HLE_FUNC("memchr", hle_memchr) { c->x[0] = (uint64_t)(uintptr_t)memchr((const void *)(uintptr_t)c->x[0], (int)c->x[1], (size_t)c->x[2]); }
 
 HLE_FUNC("strlen", hle_strlen) { c->x[0] = strlen((const char *)(uintptr_t)c->x[0]); }

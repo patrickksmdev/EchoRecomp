@@ -670,13 +670,140 @@ void hle_os_create_event_ptr(uint64_t addr, bool auto_clear, bool signaled) {
     get_or_create_event(addr, signaled, auto_clear);
 }
 
-static void hle_os_signal_event_addr(uint64_t addr) {
+void hle_os_signal_event_addr(uint64_t addr) {
     if (!addr) return;
     GuestEvent *ev = get_or_create_event(addr, false, false);
     pthread_mutex_lock(&ev->mtx);
     ev->signaled = true;
     pthread_cond_broadcast(&ev->cv);
     pthread_mutex_unlock(&ev->mtx);
+}
+
+// nn::os::MultiWait implementation (used by CRIWARE movie::Decoder event loop)
+#define MAX_MULTI_WAITS 64
+#define MAX_MW_HOLDERS 16
+typedef struct {
+    uint64_t holder;
+    uint64_t ev;
+} MwEntry;
+typedef struct {
+    uint64_t mw;
+    MwEntry entries[MAX_MW_HOLDERS];
+    int count;
+} GuestMultiWait;
+static GuestMultiWait g_mws[MAX_MULTI_WAITS];
+static pthread_mutex_t g_mw_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static GuestMultiWait *get_or_create_mw(uint64_t mw, bool create) {
+    for (int i = 0; i < MAX_MULTI_WAITS; i++) {
+        if (g_mws[i].mw == mw) return &g_mws[i];
+    }
+    if (!create) return NULL;
+    for (int i = 0; i < MAX_MULTI_WAITS; i++) {
+        if (g_mws[i].mw == 0) {
+            memset(&g_mws[i], 0, sizeof(GuestMultiWait));
+            g_mws[i].mw = mw;
+            return &g_mws[i];
+        }
+    }
+    return NULL;
+}
+
+HLE_FUNC("_ZN2nn2os19InitializeMultiWaitEPNS0_13MultiWaitTypeE", hle_mw_init) {
+    if (!c->x[0]) return;
+    pthread_mutex_lock(&g_mw_lock);
+    GuestMultiWait *mw = get_or_create_mw(c->x[0], true);
+    if (mw) mw->count = 0;
+    pthread_mutex_unlock(&g_mw_lock);
+}
+HLE_FUNC("_ZN2nn2os17FinalizeMultiWaitEPNS0_13MultiWaitTypeE", hle_mw_fini) {
+    if (!c->x[0]) return;
+    pthread_mutex_lock(&g_mw_lock);
+    GuestMultiWait *mw = get_or_create_mw(c->x[0], false);
+    if (mw) memset(mw, 0, sizeof(*mw));
+    pthread_mutex_unlock(&g_mw_lock);
+}
+HLE_FUNC("_ZN2nn2os25InitializeMultiWaitHolderEPNS0_19MultiWaitHolderTypeEPNS0_9EventTypeE", hle_mw_holder_init) {
+    if (c->x[0]) {
+        memset((void *)(uintptr_t)c->x[0], 0, 0x38);
+        ST64(c->x[0] + 0x20, c->x[1]);
+    }
+}
+HLE_FUNC("_ZN2nn2os23FinalizeMultiWaitHolderEPNS0_19MultiWaitHolderTypeE", hle_mw_holder_fini) {
+    if (c->x[0]) ST64(c->x[0] + 0x20, 0);
+}
+HLE_FUNC("_ZN2nn2os19LinkMultiWaitHolderEPNS0_13MultiWaitTypeEPNS0_19MultiWaitHolderTypeE", hle_mw_link) {
+    if (!c->x[0] || !c->x[1]) return;
+    uint64_t ev = LD64(c->x[1] + 0x20);
+    pthread_mutex_lock(&g_mw_lock);
+    GuestMultiWait *mw = get_or_create_mw(c->x[0], true);
+    if (mw && mw->count < MAX_MW_HOLDERS) {
+        int exists = 0;
+        for (int i = 0; i < mw->count; i++) {
+            if (mw->entries[i].holder == c->x[1]) { exists = 1; break; }
+        }
+        if (!exists) {
+            mw->entries[mw->count].holder = c->x[1];
+            mw->entries[mw->count].ev = ev;
+            mw->count++;
+        }
+    }
+    pthread_mutex_unlock(&g_mw_lock);
+}
+HLE_FUNC("_ZN2nn2os21UnlinkMultiWaitHolderEPNS0_19MultiWaitHolderTypeE", hle_mw_unlink) {
+    if (!c->x[0]) return;
+    pthread_mutex_lock(&g_mw_lock);
+    for (int i = 0; i < MAX_MULTI_WAITS; i++) {
+        if (!g_mws[i].mw) continue;
+        for (int j = 0; j < g_mws[i].count; j++) {
+            if (g_mws[i].entries[j].holder == c->x[0]) {
+                g_mws[i].entries[j] = g_mws[i].entries[--g_mws[i].count];
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_mw_lock);
+}
+static uint64_t mw_wait_any_impl(uint64_t mw_addr, int64_t timeout_ns) {
+    if (!mw_addr) return 0;
+    uint64_t deadline_ns = 0;
+    if (timeout_ns >= 0) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        deadline_ns = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec + (uint64_t)timeout_ns;
+    }
+    for (;;) {
+        MwEntry snap[MAX_MW_HOLDERS];
+        int cnt = 0;
+        pthread_mutex_lock(&g_mw_lock);
+        GuestMultiWait *mw = get_or_create_mw(mw_addr, false);
+        if (mw) {
+            cnt = mw->count;
+            memcpy(snap, mw->entries, (size_t)cnt * sizeof(MwEntry));
+        }
+        pthread_mutex_unlock(&g_mw_lock);
+        for (int i = 0; i < cnt; i++) {
+            if (!snap[i].ev) continue;
+            GuestEvent *ev = get_or_create_event(snap[i].ev, false, false);
+            pthread_mutex_lock(&ev->mtx);
+            bool sig = ev->signaled;
+            pthread_mutex_unlock(&ev->mtx);
+            if (sig) return snap[i].holder;
+        }
+        if (timeout_ns >= 0) {
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            uint64_t now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+            if (now >= deadline_ns) return 0;
+        }
+        usleep(1000);
+    }
+}
+HLE_FUNC("_ZN2nn2os7WaitAnyEPNS0_13MultiWaitTypeE", hle_mw_wait_any) {
+    c->x[0] = mw_wait_any_impl(c->x[0], -1);
+}
+HLE_FUNC("_ZN2nn2os12TimedWaitAnyEPNS0_13MultiWaitTypeENS_8TimeSpanE", hle_mw_timed_wait_any) {
+    c->x[0] = mw_wait_any_impl(c->x[0], (int64_t)c->x[1]);
 }
 
 void hle_os_signal_event_ptr(uint64_t addr) {

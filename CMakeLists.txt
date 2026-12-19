@@ -10,6 +10,7 @@ find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED sdl2)
 pkg_check_modules(VULKAN REQUIRED vulkan)
+pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)
 
 add_subdirectory(runtime/recompiler)
 
@@ -43,6 +44,7 @@ add_executable(echo_recomp
     runtime/src/hle_nn_fs.c
     runtime/src/hle_nn_vi.c
     runtime/src/hle_nn_hid.c
+    runtime/src/hle_movie.c
     runtime/src/niagara_vm.c
     runtime/src/nnsdk_compat.cpp
     ${NVN_SOURCES}
@@ -52,12 +54,14 @@ target_include_directories(echo_recomp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
     ${SDL2_INCLUDE_DIRS}
     ${VULKAN_INCLUDE_DIRS}
+    ${FFMPEG_INCLUDE_DIRS}
 )
 target_link_libraries(echo_recomp PRIVATE
     eden_shader
     Threads::Threads
     ${SDL2_LIBRARIES}
     ${VULKAN_LIBRARIES}
+    ${FFMPEG_LIBRARIES}
     m
     dl
 )

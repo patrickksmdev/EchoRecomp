@@ -113,28 +113,9 @@ void rt_dispatch(Cpu *c) {
             return;
         }
     }
-    // Stub movie::Decoder (subsdk0) to avoid Android Stagefright / Thread::_threadLoop crash
-    if (pc == 0x7100124684ull) {
-        uint64_t vt = LD64(0x7100543000ull + 0xa98ull) + 0x10ull;
-        ST64(c->x[0], vt);
-        ST64(c->x[0] + 8ull, 0ull);
-        return;
-    }
-    if (pc == 0x7100124704ull || pc == 0x710012474cull) {
-        return;
-    }
-    if (pc == 0x7100124770ull || pc == 0x7100124798ull || pc == 0x7100124888ull) {
-        c->x[0] = 1ull; // movie::Status error
-        return;
-    }
-    if (pc == 0x7100124784ull || pc == 0x71001247acull || pc == 0x71001247c0ull ||
-        pc == 0x71001247d4ull || pc == 0x71001247e8ull || pc == 0x71001247fcull ||
-        pc == 0x7100124810ull || pc == 0x7100124824ull || pc == 0x7100124838ull ||
-        pc == 0x710012484cull || pc == 0x7100124860ull || pc == 0x7100124874ull ||
-        pc == 0x710012489cull || pc == 0x71001248b0ull) {
-        c->x[0] = 1ull;
-        return;
-    }
+    // HLE movie::Decoder (subsdk0) via FFmpeg libavcodec (VP9)
+    extern int hle_movie_dispatch(uint64_t pc, Cpu *c);
+    if (hle_movie_dispatch(pc, c)) return;
     GuestFn fn = dispatch_lookup(pc);
     if (!fn && pc == 0x7106e59224ull) {
         uint64_t v = LD64(c->x[19] + 0xb0ull);
