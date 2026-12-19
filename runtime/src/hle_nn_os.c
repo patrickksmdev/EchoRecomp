@@ -1033,11 +1033,12 @@ HLE_FUNC("_ZN2nn5audio21GetAudioOutSampleRateEPKNS0_8AudioOutE", hle_audio_sr) {
 }
 HLE_FUNC("_ZN2nn5audio23GetAudioOutSampleFormatEPKNS0_8AudioOutE", hle_audio_fmt) { c->x[0] = 2; }
 HLE_FUNC("_ZN2nn5audio16GetAudioOutStateEPKNS0_8AudioOutE", hle_audio_state) {
+    // nn::audio::AudioOutState: 0 = Started, 1 = Stopped
     pthread_mutex_lock(&g_audio_lock);
     GuestAudioOut *ao = audio_find_or_alloc(c->x[0], false);
     int st = ao ? ao->started : 0;
     pthread_mutex_unlock(&g_audio_lock);
-    c->x[0] = st ? 1u : 0u;
+    c->x[0] = st ? 0u : 1u;
 }
 HLE_FUNC("_ZN2nn5audio13StartAudioOutEPNS0_8AudioOutE", hle_audio_start) {
     uint64_t ev = 0;
