@@ -942,7 +942,7 @@ static void *audio_tick_thread(void *arg) {
             if (!ao->handle || !ao->dev) continue;
             Uint32 q = SDL_GetQueuedAudioSize(ao->dev);
             uint32_t target = ao->sr * 2u * 2u / 12u; // ~83ms target cushion
-            if (ao->ev_addr && (ao->started || ao->q_count > 0) && (q < target || ao->q_count > 0)) {
+            if (ao->ev_addr && (q < target || ao->q_count > 0)) {
                 sigs[nsigs++] = ao->ev_addr;
             }
             if (ao->started && ao->paused_for_prefill && q >= 5760u) {
@@ -1221,10 +1221,65 @@ HLE_FUNC("_ZN2nn5audio33GetRequiredBufferSizeForResamplerEi", hle_audio_resamp_b
     c->x[0] = 4096u;
 }
 HLE_FUNC("_ZN2nn5audio19InitializeResamplerEPNS0_13ResamplerTypeEPvmiii", hle_audio_init_resamp) {
+    if (c->x[0]) {
+        ST32(c->x[0] + 0, (uint32_t)c->x[3]); // in_sr
+        ST32(c->x[0] + 4, (uint32_t)c->x[4]); // out_sr
+        ST32(c->x[0] + 8, (uint32_t)c->x[5]); // channels
+    }
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn5audio29GetResamplerOutputSampleCountEPKNS0_13ResamplerTypeEi", hle_audio_resamp_cnt) {
-    c->x[0] = (uint64_t)(uint32_t)c->x[1];
+    uint32_t in_cnt = (uint32_t)c->x[1];
+    if (c->x[0]) {
+        uint32_t in_sr = LD32(c->x[0] + 0);
+        uint32_t out_sr = LD32(c->x[0] + 4);
+        if (in_sr && out_sr && in_sr != out_sr) {
+            c->x[0] = (uint64_t)(((uint64_t)in_cnt * out_sr) / in_sr);
+            return;
+        }
+    }
+    c->x[0] = in_cnt;
+}
+HLE_FUNC("_ZN2nn5audio22ProcessResamplerBufferEPNS0_13ResamplerTypeEPiPsmPKsi", hle_audio_resamp_proc) {
+    uint64_t r = c->x[0];
+    uint64_t out_cnt_ptr = c->x[1];
+    int16_t *out_buf = (int16_t *)(uintptr_t)c->x[2];
+    size_t out_sz = (size_t)c->x[3];
+    const int16_t *in_buf = (const int16_t *)(uintptr_t)c->x[4];
+    int32_t in_cnt = (int32_t)c->x[5];
+    if (!out_buf || !in_buf || in_cnt <= 0) {
+        if (out_cnt_ptr) ST32(out_cnt_ptr, 0);
+        c->x[0] = RES_OK;
+        return;
+    }
+    uint32_t in_sr = r ? LD32(r + 0) : 48000u;
+    uint32_t out_sr = r ? LD32(r + 4) : 48000u;
+    uint32_t ch = (r && LD32(r + 8)) ? LD32(r + 8) : 2u;
+    if (!in_sr) in_sr = 48000u;
+    if (!out_sr) out_sr = 48000u;
+    if (in_sr == out_sr) {
+        size_t bytes = (size_t)in_cnt * ch * 2u;
+        if (bytes > out_sz) bytes = out_sz;
+        memcpy(out_buf, in_buf, bytes);
+        if (out_cnt_ptr) ST32(out_cnt_ptr, (uint32_t)(bytes / (ch * 2u)));
+    } else {
+        uint32_t max_out = (uint32_t)(out_sz / (ch * 2u));
+        uint32_t out_cnt = (uint32_t)(((uint64_t)in_cnt * out_sr) / in_sr);
+        if (out_cnt > max_out) out_cnt = max_out;
+        for (uint32_t i = 0; i < out_cnt; i++) {
+            double src_pos = (double)i * (double)in_sr / (double)out_sr;
+            uint32_t idx = (uint32_t)src_pos;
+            double frac = src_pos - (double)idx;
+            uint32_t idx1 = (idx + 1u < (uint32_t)in_cnt) ? idx + 1u : (uint32_t)(in_cnt - 1);
+            for (uint32_t k = 0; k < ch; k++) {
+                float s0 = (float)in_buf[idx * ch + k];
+                float s1 = (float)in_buf[idx1 * ch + k];
+                out_buf[i * ch + k] = (int16_t)(s0 + (s1 - s0) * (float)frac);
+            }
+        }
+        if (out_cnt_ptr) ST32(out_cnt_ptr, out_cnt);
+    }
+    c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn5audio39AcquireAudioDeviceNotificationForOutputEPNS_2os11SystemEventE", hle_audio_dev_notif) {
     c->x[0] = RES_OK;
