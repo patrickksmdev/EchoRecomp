@@ -670,6 +670,15 @@ void hle_os_create_event_ptr(uint64_t addr, bool auto_clear, bool signaled) {
     get_or_create_event(addr, signaled, auto_clear);
 }
 
+static void hle_os_signal_event_addr(uint64_t addr) {
+    if (!addr) return;
+    GuestEvent *ev = get_or_create_event(addr, false, false);
+    pthread_mutex_lock(&ev->mtx);
+    ev->signaled = true;
+    pthread_cond_broadcast(&ev->cv);
+    pthread_mutex_unlock(&ev->mtx);
+}
+
 void hle_os_signal_event_ptr(uint64_t addr) {
     GuestEvent *ev = get_or_create_event(addr, false, false);
     pthread_mutex_lock(&ev->mtx);
@@ -882,7 +891,10 @@ static SDL_AudioDeviceID g_audio_dev = 0;
 static uint32_t g_audio_sr = 48000;
 static uint16_t g_audio_ch = 2;
 static int g_audio_started = 0;
+static int g_audio_paused_for_prefill = 1;
 static float g_audio_vol = 1.0f;
+static uint64_t g_audio_ev_addr = 0;
+static int g_audio_tick_started = 0;
 
 #define AUDIO_Q_MAX 64
 static struct {
@@ -891,6 +903,32 @@ static struct {
 } g_audio_q[AUDIO_Q_MAX];
 static uint32_t g_audio_q_head = 0, g_audio_q_tail = 0, g_audio_q_count = 0;
 static uint64_t g_audio_queued_bytes = 0;
+
+static void *audio_tick_thread(void *arg) {
+    (void)arg;
+    for (;;) {
+        usleep(4000); // 4ms poll for smooth refill (avoids 60Hz jitter/popping)
+        pthread_mutex_lock(&g_audio_lock);
+        uint64_t ev = g_audio_ev_addr;
+        int started = g_audio_started;
+        SDL_AudioDeviceID dev = g_audio_dev;
+        uint32_t target = g_audio_sr * g_audio_ch * 2u / 12u; // ~83ms target cushion
+        int should_signal = 0;
+        if (ev && started && dev) {
+            Uint32 q = SDL_GetQueuedAudioSize(dev);
+            if (q < target || g_audio_q_count > 0) {
+                should_signal = 1;
+            }
+            if (g_audio_paused_for_prefill && q >= 8192u) {
+                SDL_PauseAudioDevice(dev, 0);
+                g_audio_paused_for_prefill = 0;
+            }
+        }
+        pthread_mutex_unlock(&g_audio_lock);
+        if (should_signal) hle_os_signal_event_addr(ev);
+    }
+    return NULL;
+}
 
 static void audio_open_device(uint32_t sr, uint16_t ch) {
     pthread_mutex_lock(&g_audio_lock);
@@ -903,6 +941,7 @@ static void audio_open_device(uint32_t sr, uint16_t ch) {
     g_audio_q_head = g_audio_q_tail = g_audio_q_count = 0;
     g_audio_queued_bytes = 0;
     g_audio_started = 0;
+    g_audio_paused_for_prefill = 1;
     if (!SDL_WasInit(SDL_INIT_AUDIO)) {
         if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
             LOG("[audio] SDL_InitSubSystem(AUDIO) failed: %s\n", SDL_GetError());
@@ -915,7 +954,7 @@ static void audio_open_device(uint32_t sr, uint16_t ch) {
     want.freq = (int)g_audio_sr;
     want.format = AUDIO_S16SYS;
     want.channels = (Uint8)g_audio_ch;
-    want.samples = 1024;
+    want.samples = 512; // ~10.6ms callback for smoother PipeWire/PulseAudio drain
     g_audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (!g_audio_dev) {
         LOG("[audio] SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
@@ -942,7 +981,18 @@ HLE_FUNC("_ZN2nn5audio19OpenDefaultAudioOutEPNS0_8AudioOutEPNS_2os11SystemEventE
         ST32(c->x[0] + 4, ch);
     }
     audio_open_device(sr, ch);
-    if (c->x[1]) hle_vi_add_60hz_event(c->x[1]);
+    if (c->x[1]) {
+        pthread_mutex_lock(&g_audio_lock);
+        g_audio_ev_addr = c->x[1];
+        if (!g_audio_tick_started) {
+            g_audio_tick_started = 1;
+            pthread_t th;
+            pthread_create(&th, NULL, audio_tick_thread, NULL);
+            pthread_detach(th);
+        }
+        pthread_mutex_unlock(&g_audio_lock);
+        hle_os_signal_event_addr(c->x[1]);
+    }
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn5audio23GetAudioOutChannelCountEPKNS0_8AudioOutE", hle_audio_ch_count) {
@@ -958,13 +1008,20 @@ HLE_FUNC("_ZN2nn5audio16GetAudioOutStateEPKNS0_8AudioOutE", hle_audio_state) {
 HLE_FUNC("_ZN2nn5audio13StartAudioOutEPNS0_8AudioOutE", hle_audio_start) {
     pthread_mutex_lock(&g_audio_lock);
     g_audio_started = 1;
-    if (g_audio_dev) SDL_PauseAudioDevice(g_audio_dev, 0);
+    g_audio_paused_for_prefill = 1;
+    if (g_audio_dev && SDL_GetQueuedAudioSize(g_audio_dev) >= 8192u) {
+        SDL_PauseAudioDevice(g_audio_dev, 0);
+        g_audio_paused_for_prefill = 0;
+    }
+    uint64_t ev = g_audio_ev_addr;
     pthread_mutex_unlock(&g_audio_lock);
+    if (ev) hle_os_signal_event_addr(ev);
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn5audio12StopAudioOutEPNS0_8AudioOutE", hle_audio_stop) {
     pthread_mutex_lock(&g_audio_lock);
     g_audio_started = 0;
+    g_audio_paused_for_prefill = 1;
     if (g_audio_dev) SDL_PauseAudioDevice(g_audio_dev, 1);
     pthread_mutex_unlock(&g_audio_lock);
 }
@@ -986,7 +1043,7 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
     }
     if (g_audio_dev && data && size) {
         Uint32 queued_now = SDL_GetQueuedAudioSize(g_audio_dev);
-        uint32_t max_bytes = g_audio_sr * g_audio_ch * 2u / 4u; // ~250ms cap
+        uint32_t max_bytes = g_audio_sr * g_audio_ch * 2u * 2u / 5u; // ~400ms cap
         if (queued_now > max_bytes) {
             pthread_mutex_unlock(&g_audio_lock);
             c->x[0] = 0;
@@ -1013,6 +1070,11 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
             }
         }
         g_audio_queued_bytes += size;
+        if (g_audio_started && g_audio_paused_for_prefill &&
+            (queued_now + size) >= 8192u) {
+            SDL_PauseAudioDevice(g_audio_dev, 0);
+            g_audio_paused_for_prefill = 0;
+        }
     }
     g_audio_q[g_audio_q_tail].buf_addr = buf;
     g_audio_q[g_audio_q_tail].size = size;

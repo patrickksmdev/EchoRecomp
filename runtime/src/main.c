@@ -1,5 +1,24 @@
+#include <signal.h>
 #include <string.h>
+#include <unistd.h>
 #include "rt.h"
+
+extern _Thread_local Cpu *g_tls_cpu;
+
+static void crash_handler(int sig, siginfo_t *si, void *uc) {
+    (void)uc;
+    Cpu *c = g_tls_cpu;
+    fprintf(stderr, "\nFATAL: signal %d at addr=%p", sig, si ? si->si_addr : NULL);
+    if (c) {
+        fprintf(stderr, " (guest pc=0x%llx lr=0x%llx x0=0x%llx x1=0x%llx x2=0x%llx)",
+                (unsigned long long)c->pc, (unsigned long long)c->x[30],
+                (unsigned long long)c->x[0], (unsigned long long)c->x[1],
+                (unsigned long long)c->x[2]);
+    }
+    fprintf(stderr, "\n");
+    fflush(stderr);
+    _exit(128 + sig);
+}
 
 extern const uint64_t subsdk0_fn_addrs[];
 extern const GuestFn subsdk0_fn_ptrs[];
@@ -21,6 +40,14 @@ int main(int argc, char **argv) {
     g_game_dir = game_dir;
     char exefs[1024];
     snprintf(exefs, sizeof exefs, "%s/exefs", game_dir);
+
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = crash_handler;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    sigaction(SIGABRT, &sa, NULL);
 
     LOG("[echo-recomp] starting with game_dir=%s\n", game_dir);
     plat_reserve_guest();
