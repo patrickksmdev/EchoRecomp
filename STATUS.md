@@ -41,9 +41,10 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - `generated/main_1163.c` (`[exec #]`)
    - `runtime/src/nnsdk/nvn/executor.cpp` (`[font_atlas]`) — mantido `ECHO_TRACE_FRAME=ingame` com `diag_prev_.draws > 600`.
 
+   - **Crash de batalha (`too many guest rwlocks`):** `runtime/src/hle_nn_os.c` — `FinalizeReaderWriterLock` era no-op e `g_rwlocks` era um array linear de 32.768 entradas. Migrado para hash table O(1) de 131.072 entradas com tombstone e `pthread_rwlock_destroy` (mesmo padrão de `g_mutexes`).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Validar entrada em batalha no desktop:**
-   - Crash `0x7104ae4090` (`f_7104ae404c` -> `f_7104ae4084`) corrigido junto com outros 19.264 alvos ausentes de jump tables parcialmente resolvidas.
+1. **Validar skill Dystopia / batalha no desktop:**
+   - Crash `0x7104ae4090` já foi resolvido (entrou em batalha a 29.9 fps!). Novo crash `FATAL: too many guest rwlocks` corrigido em `runtime/src/hle_nn_os.c`.
 2. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`. Caso algum novo `unknown target` apareça, estender `tools/fix_jumptables.py` / `tools/gen.py`.
 3. **Plano de fundo do menu inicial e cena de introdução pretos:**

@@ -305,38 +305,76 @@ HLE_FUNC("_ZN2nn2os11GetHostArgvEv", hle_nn_os_get_argv) {
 }
 HLE_FUNC("_ZN2nn2os32SetMemoryAllocatorForThreadLocalEPFPvmmEPFvS1_mE", hle_nn_os_set_tls_alloc) { (void)c; }
 
-#define MAX_GUEST_RWLOCKS 32768
+#define MAX_GUEST_RWLOCKS 131072u /* power of 2 */
+#define RWLOCK_TOMBSTONE 1ull
 typedef struct {
     uint64_t addr;
     pthread_rwlock_t rw;
 } GuestRwLock;
 static GuestRwLock g_rwlocks[MAX_GUEST_RWLOCKS];
-static int g_nrwlocks = 0;
+static uint32_t g_nrwlocks = 0;
 static pthread_mutex_t g_rw_map_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static inline uint32_t rwlock_hash(uint64_t a) {
+    a ^= a >> 33;
+    a *= 0xff51afd7ed558ccdull;
+    a ^= a >> 33;
+    return (uint32_t)(a & (MAX_GUEST_RWLOCKS - 1u));
+}
 
 static pthread_rwlock_t *get_or_create_rwlock(uint64_t addr) {
     pthread_mutex_lock(&g_rw_map_lock);
-    for (int i = 0; i < g_nrwlocks; i++) {
-        if (g_rwlocks[i].addr == addr) {
+    uint32_t idx = rwlock_hash(addr);
+    int32_t first_tomb = -1;
+    for (uint32_t probe = 0; probe < MAX_GUEST_RWLOCKS; probe++) {
+        uint32_t slot = (idx + probe) & (MAX_GUEST_RWLOCKS - 1u);
+        uint64_t k = g_rwlocks[slot].addr;
+        if (k == addr) {
             pthread_mutex_unlock(&g_rw_map_lock);
-            return &g_rwlocks[i].rw;
+            return &g_rwlocks[slot].rw;
+        }
+        if (k == RWLOCK_TOMBSTONE) {
+            if (first_tomb < 0) first_tomb = (int32_t)slot;
+        } else if (k == 0) {
+            uint32_t dst = (first_tomb >= 0) ? (uint32_t)first_tomb : slot;
+            if (first_tomb < 0) g_nrwlocks++;
+            g_rwlocks[dst].addr = addr;
+            pthread_rwlock_init(&g_rwlocks[dst].rw, NULL);
+            pthread_mutex_unlock(&g_rw_map_lock);
+            return &g_rwlocks[dst].rw;
         }
     }
-    if (g_nrwlocks >= MAX_GUEST_RWLOCKS) {
+    if (first_tomb >= 0) {
+        uint32_t dst = (uint32_t)first_tomb;
+        g_rwlocks[dst].addr = addr;
+        pthread_rwlock_init(&g_rwlocks[dst].rw, NULL);
         pthread_mutex_unlock(&g_rw_map_lock);
-        FATAL("too many guest rwlocks\n");
+        return &g_rwlocks[dst].rw;
     }
-    GuestRwLock *gr = &g_rwlocks[g_nrwlocks++];
-    gr->addr = addr;
-    pthread_rwlock_init(&gr->rw, NULL);
     pthread_mutex_unlock(&g_rw_map_lock);
-    return &gr->rw;
+    FATAL("too many guest rwlocks\n");
 }
 
 HLE_FUNC("_ZN2nn2os26InitializeReaderWriterLockEPNS0_20ReaderWriterLockTypeE", hle_rw_init) {
     get_or_create_rwlock(c->x[0]);
 }
-HLE_FUNC("_ZN2nn2os24FinalizeReaderWriterLockEPNS0_20ReaderWriterLockTypeE", hle_rw_fini) { (void)c; }
+HLE_FUNC("_ZN2nn2os24FinalizeReaderWriterLockEPNS0_20ReaderWriterLockTypeE", hle_rw_fini) {
+    uint64_t addr = c->x[0];
+    if (addr <= 1ull) return;
+    pthread_mutex_lock(&g_rw_map_lock);
+    uint32_t idx = rwlock_hash(addr);
+    for (uint32_t probe = 0; probe < MAX_GUEST_RWLOCKS; probe++) {
+        uint32_t slot = (idx + probe) & (MAX_GUEST_RWLOCKS - 1u);
+        uint64_t k = g_rwlocks[slot].addr;
+        if (k == addr) {
+            pthread_rwlock_destroy(&g_rwlocks[slot].rw);
+            g_rwlocks[slot].addr = RWLOCK_TOMBSTONE;
+            break;
+        }
+        if (k == 0) break;
+    }
+    pthread_mutex_unlock(&g_rw_map_lock);
+}
 HLE_FUNC("_ZN2nn2os15AcquireReadLockEPNS0_20ReaderWriterLockTypeE", hle_rw_rdlock) {
     pthread_rwlock_rdlock(get_or_create_rwlock(c->x[0]));
 }
