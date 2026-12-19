@@ -1,0 +1,63 @@
+cmake_minimum_required(VERSION 3.22)
+project(echo_recomp C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(Threads REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED sdl2)
+pkg_check_modules(VULKAN REQUIRED vulkan)
+
+add_subdirectory(runtime/recompiler)
+
+file(GLOB GENERATED_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/generated/*.c")
+
+add_library(echo_game OBJECT ${GENERATED_SOURCES})
+target_include_directories(echo_game PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
+)
+target_compile_options(echo_game PRIVATE
+    -O2
+    -Wno-unused-variable
+    -Wno-unused-label
+    -Wno-parentheses
+    -Wno-shift-count-overflow
+    -Wno-unused-function
+    -Wno-unused-but-set-variable
+)
+
+file(GLOB NVN_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/nnsdk/nvn/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/nnsdk/nvn/lsfg/*.cpp"
+)
+
+add_executable(echo_recomp
+    runtime/src/main.c
+    runtime/src/loader.c
+    runtime/src/dispatch.c
+    runtime/src/hle_libc.c
+    runtime/src/hle_nn_os.c
+    runtime/src/hle_nn_fs.c
+    runtime/src/hle_nn_vi.c
+    runtime/src/hle_nn_hid.c
+    runtime/src/niagara_vm.c
+    runtime/src/nnsdk_compat.cpp
+    ${NVN_SOURCES}
+    $<TARGET_OBJECTS:echo_game>
+)
+target_include_directories(echo_recomp PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
+    ${SDL2_INCLUDE_DIRS}
+    ${VULKAN_INCLUDE_DIRS}
+)
+target_link_libraries(echo_recomp PRIVATE
+    eden_shader
+    Threads::Threads
+    ${SDL2_LIBRARIES}
+    ${VULKAN_LIBRARIES}
+    m
+    dl
+)

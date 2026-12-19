@@ -1,0 +1,19 @@
+# Build & generated artifacts
+build/
+generated/
+third_party/
+work/
+game/
+.venv/
+__pycache__/
+*.pyc
+*.o
+*.so
+*.a
+*.elf
+
+# User data / saves / logs
+saves/
+shader_cache/
+*.log
+*.ini
