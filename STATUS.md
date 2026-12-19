@@ -42,7 +42,8 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - `runtime/src/nnsdk/nvn/executor.cpp` (`[font_atlas]`) — mantido `ECHO_TRACE_FRAME=ingame` com `diag_prev_.draws > 600`.
 
    - **Crash de batalha (`too many guest rwlocks`):** `runtime/src/hle_nn_os.c` — `FinalizeReaderWriterLock` era no-op e `g_rwlocks` era um array linear de 32.768 entradas. Migrado para hash table O(1) de 131.072 entradas com tombstone e `pthread_rwlock_destroy` (mesmo padrão de `g_mutexes`).
-   - **Áudio SDL2 (`nn::audio::AudioOut`):** `runtime/src/hle_nn_os.c` — conectado `OpenDefaultAudioOut` / `StartAudioOut` / `StopAudioOut` / `AppendAudioOutBuffer` / `GetReleasedAudioOutBuffer` / `SetAudioOutVolume` / `CloseAudioOut` ao backend SDL2 Audio (`AUDIO_S16SYS`). Validado em headless (`48000 Hz, 2 ch, 1024 samples`, `first AppendAudioOutBuffer: size=4096`).
+   - **Áudio SDL2 (`nn::audio::AudioOut`):** `runtime/src/hle_nn_os.c` — backend SDL2 por handle (`GuestAudioOut[8]`), preservando `ev_addr` em reabertura, *downmix* automático 5.1 (6 ch) → stereo (2 ch) e thread de refill a cada 4 ms.
+   - **Load Save (`__dynamic_cast`):** `runtime/src/hle_libc.c` — implementado `__dynamic_cast` compatível com Itanium C++ ABI (`__si_class_type_info` e `__vmi_class_type_info`). Corrige `SIGSEGV` em `addr=NULL` dentro de `f_71069c1e48` (`main_1825.c:27810`).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Validar áudio no desktop** (backend SDL2 `AudioOut` implementado e enviando buffers PCM 48kHz stereo).
 2. **Crash ao dar load no save** (`Continue` direto funciona) — capturar log ao reproduzir no desktop.

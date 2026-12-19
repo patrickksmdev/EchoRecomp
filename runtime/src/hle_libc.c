@@ -489,3 +489,75 @@ HLE_FUNC("vsnprintf", hle_vsnprintf) {
     if (va_addr) memcpy(&a.va, (const void *)(uintptr_t)va_addr, sizeof(a.va));
     c->x[0] = (uint64_t)(int64_t)aa64_format(dst, n, fmt, &a);
 }
+
+// Itanium C++ ABI __dynamic_cast(src_ptr, src_type, dst_type, src2dst)
+static int ti_equal(uint64_t a, uint64_t b) {
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    uint64_t na = LD64(a + 8);
+    uint64_t nb = LD64(b + 8);
+    if (!na || !nb) return 0;
+    if (na == nb) return 1;
+    return strcmp((const char *)(uintptr_t)na, (const char *)(uintptr_t)nb) == 0;
+}
+
+static uint64_t ti_find_base(uint64_t obj, uint64_t cur_ti, uint64_t dst_ti, int depth) {
+    if (!obj || !cur_ti || depth > 32) return 0;
+    if (ti_equal(cur_ti, dst_ti)) return obj;
+    uint64_t ti_vptr = LD64(cur_ti);
+    if (!ti_vptr) return 0;
+    uint64_t meta_ti = LD64(ti_vptr - 8);
+    if (!meta_ti) return 0;
+    uint64_t meta_name_ptr = LD64(meta_ti + 8);
+    if (!meta_name_ptr) return 0;
+    const char *meta_name = (const char *)(uintptr_t)meta_name_ptr;
+    if (strstr(meta_name, "__si_class_type_info")) {
+        uint64_t base_ti = LD64(cur_ti + 16);
+        return ti_find_base(obj, base_ti, dst_ti, depth + 1);
+    }
+    if (strstr(meta_name, "__vmi_class_type_info")) {
+        uint32_t base_count = LD32(cur_ti + 20);
+        if (base_count > 64) return 0;
+        for (uint32_t i = 0; i < base_count; i++) {
+            uint64_t entry = cur_ti + 24 + (uint64_t)i * 16;
+            uint64_t base_ti = LD64(entry);
+            int64_t offset_flags = (int64_t)LD64(entry + 8);
+            int64_t off = offset_flags >> 8;
+            int is_virtual = (int)(offset_flags & 1);
+            uint64_t sub = obj;
+            if (is_virtual) {
+                uint64_t vptr = LD64(obj);
+                if (!vptr) continue;
+                int64_t voff = (int64_t)LD64(vptr + off);
+                sub = (uint64_t)((int64_t)obj + voff);
+            } else {
+                sub = (uint64_t)((int64_t)obj + off);
+            }
+            uint64_t r = ti_find_base(sub, base_ti, dst_ti, depth + 1);
+            if (r) return r;
+        }
+    }
+    return 0;
+}
+
+HLE_FUNC("__dynamic_cast", hle_dynamic_cast) {
+    uint64_t src_ptr = c->x[0];
+    uint64_t dst_type = c->x[2];
+    if (!src_ptr || !dst_type) {
+        c->x[0] = 0;
+        return;
+    }
+    uint64_t vptr = LD64(src_ptr);
+    if (!vptr) {
+        c->x[0] = 0;
+        return;
+    }
+    int64_t offset_to_top = (int64_t)LD64(vptr - 16);
+    uint64_t whole_type = LD64(vptr - 8);
+    if (!whole_type) {
+        c->x[0] = 0;
+        return;
+    }
+    uint64_t whole_ptr = (uint64_t)((int64_t)src_ptr + offset_to_top);
+    c->x[0] = ti_find_base(whole_ptr, whole_type, dst_type, 0);
+}
