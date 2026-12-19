@@ -933,7 +933,7 @@ static GuestAudioOut *audio_find_or_alloc(uint64_t handle, bool create) {
 static void *audio_tick_thread(void *arg) {
     (void)arg;
     for (;;) {
-        usleep(4000); // 4ms poll for smooth refill
+        usleep(2000); // 2ms poll keeps the 5ms/buffer UE5 mixer fed without underruns
         uint64_t sigs[MAX_AUDIO_OUTS];
         int nsigs = 0;
         pthread_mutex_lock(&g_audio_lock);
@@ -941,11 +941,11 @@ static void *audio_tick_thread(void *arg) {
             GuestAudioOut *ao = &g_audio_outs[i];
             if (!ao->handle || !ao->dev) continue;
             Uint32 q = SDL_GetQueuedAudioSize(ao->dev);
-            uint32_t target = ao->sr * 2u * 2u / 12u; // ~83ms target cushion
+            uint32_t target = ao->sr * 2u * 2u / 8u; // ~125ms target cushion
             if (ao->ev_addr && (q < target || ao->q_count > 0)) {
                 sigs[nsigs++] = ao->ev_addr;
             }
-            if (ao->started && ao->paused_for_prefill && q >= 5760u) {
+            if (ao->started && ao->paused_for_prefill && q >= 16384u) {
                 SDL_PauseAudioDevice(ao->dev, 0);
                 ao->paused_for_prefill = 0;
             }
@@ -987,7 +987,7 @@ static void audio_open_device(uint64_t handle, uint32_t sr, uint16_t ch, uint64_
     want.freq = (int)ao->sr;
     want.format = AUDIO_S16SYS;
     want.channels = (ao->ch == 6) ? 2u : (Uint8)ao->ch; // downmix 5.1 -> stereo
-    want.samples = 512;
+    want.samples = 1024;
     ao->dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (!ao->dev) {
         LOG("[audio] SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
@@ -1099,8 +1099,8 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
                 if (n > 512) n = 512;
                 for (uint32_t i = 0; i < n; i++) {
                     const int16_t *f = src + (off + i) * 6u;
-                    float l = (f[0] + 0.707f * f[2] + 0.5f * f[4]) * vol;
-                    float r = (f[1] + 0.707f * f[2] + 0.5f * f[5]) * vol;
+                    float l = (f[0] + 0.707f * f[2] + 0.5f * f[4]) * 0.707f * vol;
+                    float r = (f[1] + 0.707f * f[2] + 0.5f * f[5]) * 0.707f * vol;
                     int32_t il = (int32_t)l;
                     int32_t ir = (int32_t)r;
                     if (il > 32767) il = 32767;
@@ -1135,7 +1135,7 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
             }
         }
         ao->queued_bytes += host_bytes;
-        if (ao->started && ao->paused_for_prefill && (queued_now + host_bytes) >= 5760u) {
+        if (ao->started && ao->paused_for_prefill && (queued_now + host_bytes) >= 16384u) {
             SDL_PauseAudioDevice(ao->dev, 0);
             ao->paused_for_prefill = 0;
         }
