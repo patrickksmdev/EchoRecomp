@@ -1,3 +1,4 @@
+#include <execinfo.h>
 #include <signal.h>
 #include <string.h>
 #include <unistd.h>
@@ -16,7 +17,9 @@ static void crash_handler(int sig, siginfo_t *si, void *uc) {
                 (unsigned long long)c->x[2]);
     }
     fprintf(stderr, "\n");
-    fflush(stderr);
+    void *bt[32];
+    int n = backtrace(bt, 32);
+    backtrace_symbols_fd(bt, n, STDERR_FILENO);
     _exit(128 + sig);
 }
 
