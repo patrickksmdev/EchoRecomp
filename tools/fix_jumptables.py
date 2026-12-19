@@ -429,9 +429,9 @@ def main():
             mt = re_tail.search(line)
             if mt:
                 cur_calls.append(int(mt.group(1), 16))
-            if 'goto L_dispatch;' in line and i > 0 and 'switch (' not in lines[i - 1]:
+            if 'goto L_dispatch;' in line and i > 0:
                 br_pc = None
-                for j in range(i - 1, max(-1, i - 6), -1):
+                for j in range(i - 1, max(-1, i - 8), -1):
                     ml2 = re_label.match(lines[j])
                     if ml2:
                         br_pc = int(ml2.group(1), 16)
@@ -467,6 +467,22 @@ def main():
     caller_cases = defaultdict(dict)
     failed_samples = []
 
+    # Collect existing handled cases inside each caller function so we only patch genuinely missing targets
+    caller_existing_cases = defaultdict(set)
+    for p in files:
+        if p.endswith('_table.c'):
+            continue
+        with open(p) as f:
+            cur_fn = None
+            for line in f:
+                m = re_fn.match(line)
+                if m:
+                    cur_fn = int(m.group(1), 16)
+                    continue
+                if cur_fn is not None and 'case 0x' in line:
+                    for mc in re.finditer(r'case (0x[0-9a-f]+)ull:', line):
+                        caller_existing_cases[cur_fn].add(int(mc.group(1), 16))
+
     for p, fn, br_pc in sites:
         if br_pc is None:
             failed += 1
@@ -479,9 +495,12 @@ def main():
             continue
         resolved += 1
         fend = fn_end[fn]
+        already = caller_existing_cases.get(fn, set())
         for t in jt:
             if fn <= t < fend:
                 continue  # already in caller's L_dispatch
+            if t in already:
+                continue  # already handled in caller's switch (c->x[...]) or L_dispatch
             own = owner_of(t)
             if own is None:
                 continue

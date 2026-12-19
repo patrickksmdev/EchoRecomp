@@ -31,9 +31,9 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - `generated/main_1867.c`: adicionados labels `0x7106b8bb40`, `0x7106b8bb44`, `0x7106b8bb48`, `0x7106b8bb4c`, `0x7106b8bb50`, `0x7106b8bb54` (FreeType `gray_hline`).
    - `generated/main_1221.c`: adicionados labels `0x710461ab4c`, `0x710461ab58`, `0x710461ab64`, `0x710461ab70` em `f_710461ab40`, `0x710461abc8`, `0x710461abd4` em `f_710461abb8` e `0x710461ac18`, `0x710461ac24` em `f_710461abe0` (jump tables de `f_710461aac0` / `f_710461aafc`).
    - **Correção em massa / causa raiz (`tools/fix_jumptables.py`):** criado resolvedor inter-funções que lê o NSO `main`, rastreia `br -> add/sub -> ldr -> tbl_reg` e `cmp`/`and #mask` através dos callers, e corrige todos os alvos externos de jump tables divididas.
-     - 608/680 jump tables não resolvidas resolvidas (incluindo `0x7102abeb94` em `f_7102abeb68`, chamada por `f_7102abeb3c`).
-     - 4.596 alvos externos adicionados: 687 funções *owner* com `switch (c->pc)` + labels exatos (reemitidas via `gen.py`) e 573 switches `L_dispatch:` atualizados em 257 arquivos.
-     - Recompilado limpo (`247/247`) e validado em teste headless (75s sem `FATAL`/`unknown target`, passou por `save0:/GameSaveData0` e chegou ao frame 1687 com 718 draws).
+     - Passo 1 (não resolvidas): 608/680 jump tables resolvidas (incluindo `0x7102abeb94` em `f_7102abeb68`, chamada por `f_7102abeb3c`), 4.596 alvos externos adicionados em 687 owners / 573 callers (257 arquivos).
+     - Passo 2 (parcialmente resolvidas — crash da batalha `0x7104ae4090`): estendido para todos os 5.937 sites `goto L_dispatch;`; **5.777/5.937 (97,3%)** resolvidas, corrigindo 19.265 alvos externos ausentes em 3.111 owners / 480 callers (223 arquivos), incluindo os 7 alvos que faltavam em `f_7104ae404c` (`0x7104ae4084`, `0x7104ae4090`, `0x7104ae409c`, `0x7104ae40a8`, `0x7104ae40b4`, `0x7104ae40bc`, `0x7104ae40c8`).
+     - Recompilado limpo (`224/224`).
 5. **Logs temporários já revertidos:**
    - `generated/main_692.c` (`[cfs]`, `[sp1]`)
    - `generated/main_982.c` (`[dyn1]`, `[dyn2]`, `[dyn_cvar]`)
@@ -42,10 +42,10 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - `runtime/src/nnsdk/nvn/executor.cpp` (`[font_atlas]`) — mantido `ECHO_TRACE_FRAME=ingame` com `diag_prev_.draws > 600`.
 
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Crash ao entrar em batalha:**
-   - Último log (`/tmp/echo_desktop.log`): `FATAL: rt_dispatch: unknown target 0x7104ae4090 (nnMain+0x5b4f30) lr=0x7104ae4290` (provável callback ou uma das 72 jump tables restantes).
-2. **Jump tables restantes (72/680):**
-   - `tools/fix_jumptables.py` resolveu 608/680 jump tables divididas em `generated/main_*.c` (eliminando 4.596 potenciais `rt_dispatch: unknown target`). Estender `tools/fix_jumptables.py` / `tools/gen.py` para os 72 casos restantes conforme aparecerem.
+1. **Validar entrada em batalha no desktop:**
+   - Crash `0x7104ae4090` (`f_7104ae404c` -> `f_7104ae4084`) corrigido junto com outros 19.264 alvos ausentes de jump tables parcialmente resolvidas.
+2. **Jump tables restantes (160/5.937):**
+   - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`. Caso algum novo `unknown target` apareça, estender `tools/fix_jumptables.py` / `tools/gen.py`.
 3. **Plano de fundo do menu inicial e cena de introdução pretos:**
    - A cena de introdução antes de pular fica preta e o fundo do menu inicial não aparece (apenas logo e cursor). Investigar (pode ser vídeo/cutscene em formato não decodificado ou composição para `1920x1080`).
 4. **Áudio:** Ainda sem som.
