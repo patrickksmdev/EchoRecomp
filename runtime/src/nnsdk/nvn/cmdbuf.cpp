@@ -7,6 +7,8 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <sys/uio.h>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -28,7 +30,13 @@ Texture* nvn::texture_lookup(const void* p) {
     if (!p) return nullptr;
     if (Texture* t = g_textures.get(p)) return t;
     uint64_t tag[2];
-    memcpy(tag, p, sizeof tag);
+    iovec local{tag, sizeof tag}, remote{const_cast<void*>(p), sizeof tag};
+    if (process_vm_readv(getpid(), &local, 1, &remote, 1, 0) != static_cast<ssize_t>(sizeof tag)) {
+        static std::atomic<int> bad_logged{0};
+        if (nvn::first_times(bad_logged, 8))
+            NVN_LOG("texture_lookup: puntero ilegible %p\n", p);
+        return nullptr;
+    }
     if (tag[0] != nvn::kTextureTag) return nullptr;
     Texture* t = g_textures.get(reinterpret_cast<const void*>(tag[1]));
     static int logged = 0;
@@ -491,8 +499,18 @@ void nvnCommandBufferSetRenderTargets(void* cmd, int count, void* const* colors,
     for (int k = 0; k < c.count; k++) {
         c.colors[k] = colors && colors[k] ? texture_of(colors[k]) : nullptr;
         c.color_views[k] = view_of(color_views ? color_views[k] : nullptr);
+        if (colors && colors[k] && !c.colors[k]) {
+            static std::atomic<int> miss_logged{0};
+            if (nvn::first_times(miss_logged, 20))
+                NVN_LOG("SetRenderTargets: color[%d]=%p sin textura (count=%d depth=%p)\n", k, colors[k], count, depth);
+        }
     }
     c.depth = depth ? texture_of(depth) : nullptr;
+    if (depth && !c.depth) {
+        static std::atomic<int> dmiss_logged{0};
+        if (nvn::first_times(dmiss_logged, 20))
+            NVN_LOG("SetRenderTargets: depth=%p sin textura (count=%d)\n", depth, count);
+    }
     c.depth_view = view_of(depth_view);
     for (int k = 0; k < c.count; k++) {
         const Texture* t = c.colors[k];
