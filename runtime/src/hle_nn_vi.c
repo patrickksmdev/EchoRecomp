@@ -13,6 +13,9 @@ SDL_Window *hle_vi_get_window(void) {
     return g_window;
 }
 
+extern bool echo_menu_fullscreen(void);
+extern void echo_menu_set_fullscreen(bool fullscreen);
+
 void hle_vi_toggle_fullscreen(void) {
     if (!g_window) return;
     Uint32 flags = SDL_GetWindowFlags(g_window);
@@ -20,6 +23,7 @@ void hle_vi_toggle_fullscreen(void) {
     Uint32 next = is_fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (SDL_SetWindowFullscreen(g_window, next) == 0) {
         SDL_ShowCursor(is_fs ? SDL_ENABLE : SDL_DISABLE);
+        echo_menu_set_fullscreen(!is_fs);
         LOG("[vi] fullscreen %s\n", is_fs ? "off" : "on");
     } else {
         LOG("[vi] SDL_SetWindowFullscreen failed: %s\n", SDL_GetError());
@@ -95,7 +99,7 @@ HLE_FUNC("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", hle_vi_create_lay
     if (!g_window) {
         Uint32 wflags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
         const char *fs_env = getenv("ECHO_FULLSCREEN");
-        int start_fs = (fs_env && fs_env[0] == '1');
+        int start_fs = (fs_env && fs_env[0]) ? (fs_env[0] == '1') : (echo_menu_fullscreen() ? 1 : 0);
         if (start_fs) wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
         g_window = SDL_CreateWindow("echo-recomp",
                                     SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,

@@ -14,6 +14,8 @@ void echo_menu_close(void);
 void echo_menu_push_event(const void* sdl_event);
 float echo_menu_master_volume(void);
 int echo_menu_operation_mode(void);
+bool echo_menu_fullscreen(void);
+void echo_menu_set_fullscreen(bool fullscreen);
 
 #ifdef __cplusplus
 }  // extern "C"

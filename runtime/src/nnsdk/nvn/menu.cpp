@@ -41,6 +41,7 @@ std::atomic<bool> g_settings_loaded{false};
 std::atomic<float> g_volume{1.0f};
 std::atomic<bool> g_mute{false};
 std::atomic<int> g_op_mode{1};  // 1 = Docked, 0 = Handheld
+std::atomic<bool> g_fullscreen{false};
 
 std::mutex g_settings_mu;
 std::mutex g_event_mu;
@@ -105,6 +106,8 @@ void load_settings_once() {
                 g_mute.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "operation_mode") {
                 g_op_mode.store(atoi(val) ? 1 : 0, std::memory_order_relaxed);
+            } else if (key == "fullscreen") {
+                g_fullscreen.store(atoi(val) != 0, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -121,6 +124,7 @@ void save_settings() {
     fprintf(f, "volume=%.3f\n", g_volume.load(std::memory_order_relaxed));
     fprintf(f, "mute=%d\n", g_mute.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "operation_mode=%d\n", g_op_mode.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "fullscreen=%d\n", g_fullscreen.load(std::memory_order_relaxed) ? 1 : 0);
     fclose(f);
 }
 
@@ -486,6 +490,17 @@ float echo_menu_master_volume(void) {
 int echo_menu_operation_mode(void) {
     load_settings_once();
     return g_op_mode.load(std::memory_order_relaxed);
+}
+
+bool echo_menu_fullscreen(void) {
+    load_settings_once();
+    return g_fullscreen.load(std::memory_order_relaxed);
+}
+
+void echo_menu_set_fullscreen(bool fullscreen) {
+    load_settings_once();
+    g_fullscreen.store(fullscreen, std::memory_order_release);
+    save_settings();
 }
 
 }  // extern "C"
