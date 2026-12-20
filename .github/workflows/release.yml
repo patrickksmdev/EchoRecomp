@@ -35,7 +35,7 @@ jobs:
         run: ./tools/setup.sh
 
       - name: Fetch Dear ImGui
-        run: git clone --depth 1 https://github.com/ocornut/imgui.git third_party/imgui
+        run: git clone --depth 1 --branch v1.91.9 https://github.com/ocornut/imgui.git third_party/imgui
 
       - name: Install Python packages for AppImage bundling
         run: |
