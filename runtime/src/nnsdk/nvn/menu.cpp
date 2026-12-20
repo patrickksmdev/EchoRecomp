@@ -26,6 +26,12 @@
 extern "C" {
 SDL_Window* hle_vi_get_window(void);
 void hle_vi_toggle_fullscreen(void);
+const char* echo_fs_mods_dir(void);
+int echo_fs_mod_count(void);
+const char* echo_fs_mod_name(int index);
+bool echo_fs_mod_enabled(int index);
+void echo_fs_mod_set_enabled(int index, bool enabled);
+void echo_fs_reload_mods(void);
 }
 
 namespace {
@@ -382,6 +388,33 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 set_flag_file("sin_fix_fuego_lod", !fire_lod_fix);
             }
             ImGui::TextDisabled("Prevents blocky maze cracks on fire shaders (takes effect on shader compile).");
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Mods")) {
+            ImGui::TextDisabled("Folder: %s", echo_fs_mods_dir());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Refresh")) {
+                echo_fs_reload_mods();
+            }
+            ImGui::Separator();
+            const int count = echo_fs_mod_count();
+            if (count == 0) {
+                ImGui::TextWrapped("No mods found. Place translation mod folders in %s/<mod_name>/romfs/ "
+                                   "(or %s/<mod_name>/).",
+                                   echo_fs_mods_dir(), echo_fs_mods_dir());
+            } else {
+                for (int i = 0; i < count; i++) {
+                    bool en = echo_fs_mod_enabled(i);
+                    char label[300];
+                    snprintf(label, sizeof label, "%s##mod_%d", echo_fs_mod_name(i), i);
+                    if (ImGui::Checkbox(label, &en)) {
+                        echo_fs_mod_set_enabled(i, en);
+                    }
+                }
+                ImGui::Spacing();
+                ImGui::TextDisabled("Later mods override earlier ones. Restart to apply.");
+            }
             ImGui::EndTabItem();
         }
 
