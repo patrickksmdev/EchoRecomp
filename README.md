@@ -79,7 +79,7 @@ With your extracted game placed at `../game/{exefs,romfs}`:
 ./build/echo_recomp
 ```
 
-Caches and settings are stored automatically in `$XDG_CACHE_HOME/echo-recomp` (or `~/.cache/echo-recomp`). You can override this with `NIER_DATA`.
+Persistent data (game library, shader caches, and settings) is stored automatically in `$XDG_DATA_HOME/echo-recomp` (or `~/.local/share/echo-recomp`). You can override this with `NIER_DATA`.
 
 ### Useful Environment Variables
 | Variable | Description |

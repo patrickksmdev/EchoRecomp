@@ -63,20 +63,23 @@ int main(int argc, char **argv) {
      * would otherwise leave the window open until force-killed. */
     setenv("SDL_NO_SIGNAL_HANDLERS", "1", 0);
 
-    /* Default NIER_DATA to a writable Linux cache directory instead of /sdcard/NieR
-     * so spirv.bin and pipeline caches persist across runs without flicker. */
+    /* Default NIER_DATA to a writable Linux XDG data directory instead of /sdcard/NieR
+     * so libecho_game.so, caches, and settings persist across runs. */
     if (!getenv("NIER_DATA") || !getenv("NIER_DATA")[0]) {
-        const char *xdg = getenv("XDG_CACHE_HOME");
+        const char *xdg = getenv("XDG_DATA_HOME");
         const char *home = getenv("HOME");
         char data_dir[1024];
         if (xdg && xdg[0]) {
             mkdir(xdg, 0755);
             snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", xdg);
         } else if (home && home[0]) {
-            char cache_root[1024];
-            snprintf(cache_root, sizeof cache_root, "%s/.cache", home);
-            mkdir(cache_root, 0755);
-            snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", cache_root);
+            char local_dir[1024];
+            char share_dir[1024];
+            snprintf(local_dir, sizeof local_dir, "%s/.local", home);
+            mkdir(local_dir, 0755);
+            snprintf(share_dir, sizeof share_dir, "%s/.local/share", home);
+            mkdir(share_dir, 0755);
+            snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", share_dir);
         } else {
             snprintf(data_dir, sizeof data_dir, "./nvn_data");
         }
