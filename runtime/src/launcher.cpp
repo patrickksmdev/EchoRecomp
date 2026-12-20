@@ -294,8 +294,44 @@ int run_shell_stream(const std::string& cmd, BuildState& st) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::string& game_dir,
-                        bool do_gen, bool do_jt, bool do_cmake) {
+std::string gamelib_stamp_path() {
+    return nier_data_dir() + "/libecho_game.abi";
+}
+
+bool gamelib_stamp_matches() {
+    std::string p = gamelib_stamp_path();
+    FILE* f = fopen(p.c_str(), "rb");
+    if (!f) return false;
+    unsigned int abi = 0;
+    bool ok = (fscanf(f, "%u", &abi) == 1 && abi == (unsigned int)ECHO_GAMELIB_ABI);
+    fclose(f);
+    return ok;
+}
+
+void write_gamelib_stamp() {
+    std::string dir = nier_data_dir();
+    mkdir(dir.c_str(), 0755);
+    std::string p = gamelib_stamp_path();
+    FILE* f = fopen(p.c_str(), "wb");
+    if (f) {
+        fprintf(f, "%u\n", (unsigned int)ECHO_GAMELIB_ABI);
+        fclose(f);
+    }
+}
+
+void remove_gamelib_stamp() {
+    unlink(gamelib_stamp_path().c_str());
+}
+
+void print_progress(float pct, const char* text) {
+    if (pct < 0.0f) pct = 0.0f;
+    if (pct > 1.0f) pct = 1.0f;
+    fprintf(stdout, "progress %.2f %s\n", pct, text);
+    fflush(stdout);
+}
+
+bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::string& game_dir,
+                    bool do_gen, bool do_jt, bool do_cmake, bool emit_progress) {
     {
         std::lock_guard lock(st.mu);
         st.log.clear();
@@ -307,96 +343,119 @@ void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::s
     st.failed.store(false);
     st.progress.store(0.05f);
 
-    std::thread([&st, paths, game_dir, do_gen, do_jt, do_cmake]() {
-        const std::string& troot = paths.tools_root;
-        const std::string& wroot = paths.work_root;
-        std::string py = file_ok(troot + "/.venv/bin/python") ? (troot + "/.venv/bin/python") :
-                         file_ok(wroot + "/.venv/bin/python") ? (wroot + "/.venv/bin/python") : "python3";
-        std::string py_env = dir_ok(troot + "/pylibs") ? ("PYTHONPATH='" + troot + "/pylibs' ") : "";
-        std::string gen_dir = wroot + "/generated";
-        std::string build_dir = wroot + "/build";
-        int total = (do_gen ? 2 : 0) + (do_jt ? 1 : 0) + (do_cmake ? 1 : 0);
-        if (total == 0) total = 1;
-        int done = 0;
+    const std::string& troot = paths.tools_root;
+    const std::string& wroot = paths.work_root;
+    std::string py = file_ok(troot + "/.venv/bin/python") ? (troot + "/.venv/bin/python") :
+                     file_ok(wroot + "/.venv/bin/python") ? (wroot + "/.venv/bin/python") : "python3";
+    std::string py_env = dir_ok(troot + "/pylibs") ? ("PYTHONPATH='" + troot + "/pylibs' ") : "";
+    std::string gen_dir = wroot + "/generated";
+    std::string build_dir = wroot + "/build";
+    int total = (do_gen ? 2 : 0) + (do_jt ? 1 : 0) + (do_cmake ? 1 : 0);
+    if (total == 0) total = 1;
+    int done = 0;
 
-        auto check_cancel = [&]() {
-            if (st.cancel.load(std::memory_order_relaxed)) {
-                st.append("\nCancelled.\n");
-                st.set_status("Setup cancelled.");
-                return true;
-            }
-            return false;
-        };
-
-        try {
-            if (!file_ok(troot + "/tools/gen.py")) {
-                throw std::runtime_error("tools/gen.py not found at " + troot);
-            }
-
-            if (do_gen) {
-                st.set_status("Reading game modules (subsdk0)...");
-                std::string c1 = "mkdir -p '" + gen_dir + "' && " + py_env + "'" + py + "' '" + troot + "/tools/gen.py' subsdk0 '" +
-                                 game_dir + "/exefs/subsdk0' 0x7100000000 '" + gen_dir + "' --simd c";
-                if (run_shell_stream(c1, st) != 0) throw std::runtime_error("Failed while reading subsdk0");
-                if (check_cancel()) goto out;
-                st.progress.store(static_cast<float>(++done) / total);
-
-                st.set_status("Reading game modules (main)...");
-                std::string c2 = py_env + "'" + py + "' '" + troot + "/tools/gen.py' main '" + game_dir +
-                                 "/exefs/main' 0x7101000000 '" + gen_dir + "' --simd c";
-                if (run_shell_stream(c2, st) != 0) throw std::runtime_error("Failed while reading main");
-                if (check_cancel()) goto out;
-                st.progress.store(static_cast<float>(++done) / total);
-            }
-
-            if (do_jt) {
-                st.set_status("Resolving jump tables...");
-                std::string c3 = py_env + "'" + py + "' '" + troot + "/tools/fix_jumptables.py' --gen-dir '" + gen_dir +
-                                 "' --nso '" + game_dir + "/exefs/main'";
-                if (run_shell_stream(c3, st) != 0) throw std::runtime_error("Failed while resolving jump tables");
-                if (check_cancel()) goto out;
-                st.progress.store(static_cast<float>(++done) / total);
-            }
-
-            if (do_cmake) {
-                st.set_status("Compiling game library (this may take a few minutes)...");
-                std::string c4;
-                if (!paths.is_appimage && file_ok(troot + "/CMakeLists.txt") && access(troot.c_str(), W_OK) == 0) {
-                    c4 = "cmake -S '" + troot + "' -B '" + build_dir +
-                         "' -DCMAKE_BUILD_TYPE=Release && cmake --build '" + build_dir +
-                         "' --target echo_game -j$(nproc)";
-                } else {
-                    std::string out_so = nier_data_dir() + "/libecho_game.so";
-                    std::string obj_dir = wroot + "/obj";
-                    std::string inc_dir = troot + "/runtime/src";
-                    std::string entry_c = troot + "/tools/gamelib_entry.c";
-                    c4 = "mkdir -p '" + nier_data_dir() + "' '" + obj_dir + "' && "
-                         "CC=$(command -v clang || command -v gcc) && "
-                         "CFLAGS='-O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
-                         "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable -I" + inc_dir + "' && "
-                         "ls '" + gen_dir + "'/*.c '" + entry_c + "' | "
-                         "xargs -P $(nproc) -I{} sh -c 'base=$(basename \"$1\"); out=\"" + obj_dir + "/$base.o\"; "
-                         "if [ ! \"$out\" -nt \"$1\" ]; then echo \"[cc] $base\"; '\"$CC\"' '\"$CFLAGS\"' -c \"$1\" -o \"$out\" || exit 255; fi' _ {} && "
-                         "echo '[ld] Linking libecho_game.so...' && "
-                         "\"$CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
-                }
-                if (run_shell_stream(c4, st) != 0) throw std::runtime_error("Failed while compiling the game library");
-                if (check_cancel()) goto out;
-                st.progress.store(static_cast<float>(++done) / total);
-            }
-
-            st.progress.store(1.0f);
-            st.finished_ok.store(true);
-            st.append("\nAll done! You can click PLAY now.\n");
-            st.set_status("Game files ready!");
-        } catch (const std::exception& e) {
-            st.failed.store(true);
-            st.append(std::string("\nError: ") + e.what() + "\n");
-            st.set_status(std::string(e.what()) + " (open Details for log)");
+    auto report_step = [&](const char* msg) {
+        st.set_status(msg);
+        if (emit_progress) {
+            print_progress(st.progress.load(std::memory_order_relaxed), msg);
         }
-    out:
-        st.close_log_file();
-        st.running.store(false);
+    };
+
+    auto check_cancel = [&]() {
+        if (st.cancel.load(std::memory_order_relaxed)) {
+            st.append("\nCancelled.\n");
+            st.set_status("Setup cancelled.");
+            return true;
+        }
+        return false;
+    };
+
+    bool ok = false;
+    try {
+        if (!file_ok(troot + "/tools/gen.py")) {
+            throw std::runtime_error("tools/gen.py not found at " + troot);
+        }
+
+        if (do_cmake) {
+            remove_gamelib_stamp();
+        }
+
+        if (do_gen) {
+            report_step("Reading game modules (subsdk0)...");
+            std::string c1 = "mkdir -p '" + gen_dir + "' && " + py_env + "'" + py + "' '" + troot + "/tools/gen.py' subsdk0 '" +
+                             game_dir + "/exefs/subsdk0' 0x7100000000 '" + gen_dir + "' --simd c";
+            if (run_shell_stream(c1, st) != 0) throw std::runtime_error("Failed while reading subsdk0");
+            if (check_cancel()) goto out;
+            st.progress.store(static_cast<float>(++done) / total);
+
+            report_step("Reading game modules (main)...");
+            std::string c2 = py_env + "'" + py + "' '" + troot + "/tools/gen.py' main '" + game_dir +
+                             "/exefs/main' 0x7101000000 '" + gen_dir + "' --simd c";
+            if (run_shell_stream(c2, st) != 0) throw std::runtime_error("Failed while reading main");
+            if (check_cancel()) goto out;
+            st.progress.store(static_cast<float>(++done) / total);
+        }
+
+        if (do_jt) {
+            report_step("Resolving jump tables...");
+            std::string c3 = py_env + "'" + py + "' '" + troot + "/tools/fix_jumptables.py' --gen-dir '" + gen_dir +
+                             "' --nso '" + game_dir + "/exefs/main'";
+            if (run_shell_stream(c3, st) != 0) throw std::runtime_error("Failed while resolving jump tables");
+            if (check_cancel()) goto out;
+            st.progress.store(static_cast<float>(++done) / total);
+        }
+
+        if (do_cmake) {
+            report_step("Compiling game library (this may take a few minutes)...");
+            std::string c4;
+            if (!paths.is_appimage && file_ok(troot + "/CMakeLists.txt") && access(troot.c_str(), W_OK) == 0) {
+                c4 = "cmake -S '" + troot + "' -B '" + build_dir +
+                     "' -DCMAKE_BUILD_TYPE=Release && cmake --build '" + build_dir +
+                     "' --target echo_game -j$(nproc)";
+            } else {
+                std::string out_so = nier_data_dir() + "/libecho_game.so";
+                std::string obj_dir = wroot + "/obj";
+                std::string inc_dir = troot + "/runtime/src";
+                std::string entry_c = troot + "/tools/gamelib_entry.c";
+                c4 = "mkdir -p '" + nier_data_dir() + "' '" + obj_dir + "' && "
+                     "CC=$(command -v clang || command -v gcc) && "
+                     "CFLAGS='-O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable -I" + inc_dir + "' && "
+                     "ls '" + gen_dir + "'/*.c '" + entry_c + "' | "
+                     "xargs -P $(nproc) -I{} sh -c 'base=$(basename \"$1\"); out=\"" + obj_dir + "/$base.o\"; "
+                     "if [ ! \"$out\" -nt \"$1\" ]; then echo \"[cc] $base\"; '\"$CC\"' '\"$CFLAGS\"' -c \"$1\" -o \"$out\" || exit 255; fi' _ {} && "
+                     "echo '[ld] Linking libecho_game.so...' && "
+                     "\"$CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+            }
+            if (run_shell_stream(c4, st) != 0) throw std::runtime_error("Failed while compiling the game library");
+            if (check_cancel()) goto out;
+            st.progress.store(static_cast<float>(++done) / total);
+        }
+
+        write_gamelib_stamp();
+        st.progress.store(1.0f);
+        st.finished_ok.store(true);
+        st.append("\nAll done! You can click PLAY now.\n");
+        st.set_status("Game files ready!");
+        if (emit_progress) {
+            print_progress(1.0f, "Game library ready");
+        }
+        ok = true;
+    } catch (const std::exception& e) {
+        st.failed.store(true);
+        st.append(std::string("\nError: ") + e.what() + "\n");
+        st.set_status(std::string(e.what()) + " (open Details for log)");
+    }
+out:
+    st.close_log_file();
+    st.running.store(false);
+    return ok;
+}
+
+void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::string& game_dir,
+                        bool do_gen, bool do_jt, bool do_cmake) {
+    std::thread([&st, paths, game_dir, do_gen, do_jt, do_cmake]() {
+        run_build_sync(st, paths, game_dir, do_gen, do_jt, do_cmake, false);
     }).detach();
 }
 
@@ -1097,4 +1156,36 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
         snprintf(out_game_dir, out_size, "%s", game_buf);
     }
     return play;
+}
+
+extern "C" int echo_prepare_headless(const char* game_dir_c) {
+    std::string game_dir = game_dir_c ? game_dir_c : "";
+    std::string msg;
+    if (!validate_game_dir(game_dir, msg)) {
+        fprintf(stdout, "wrong-input game %s\n", msg.c_str());
+        fflush(stdout);
+        return 1;
+    }
+
+    if (gamelib_present(game_dir.c_str()) && gamelib_stamp_matches()) {
+        save_game_dir(game_dir);
+        print_progress(1.0f, "Already built");
+        return 0;
+    }
+
+    LauncherPaths paths = detect_paths();
+    bool has_gen = dir_ok(paths.work_root + "/generated") && file_ok(paths.work_root + "/generated/main_table.c");
+    bool do_gen = !has_gen;
+    bool do_jt = !has_gen;
+    bool do_cmake = true;
+
+    BuildState state;
+    if (!run_build_sync(state, paths, game_dir, do_gen, do_jt, do_cmake, true)) {
+        fprintf(stderr, "%s\n", state.get_status().c_str());
+        fflush(stderr);
+        return 1;
+    }
+
+    save_game_dir(game_dir);
+    return 0;
 }

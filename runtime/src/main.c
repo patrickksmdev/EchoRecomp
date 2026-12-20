@@ -37,10 +37,17 @@ char **g_launch_argv = NULL;
 int main(int argc, char **argv) {
     g_launch_argv = argv;
     bool force_launcher = false;
+    bool prepare_mode = false;
     const char *arg_game_dir = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--launcher")) {
             force_launcher = true;
+        } else if (!strcmp(argv[i], "--prepare")) {
+            prepare_mode = true;
+        } else if (!strcmp(argv[i], "--game") && i + 1 < argc) {
+            arg_game_dir = argv[++i];
+        } else if (!strncmp(argv[i], "--game=", 7)) {
+            arg_game_dir = argv[i] + 7;
         } else if (!arg_game_dir) {
             arg_game_dir = argv[i];
         }
@@ -63,18 +70,26 @@ int main(int argc, char **argv) {
      * would otherwise leave the window open until force-killed. */
     setenv("SDL_NO_SIGNAL_HANDLERS", "1", 0);
 
-    /* Default NIER_DATA to a writable Linux XDG data directory instead of /sdcard/NieR
-     * so libecho_game.so, saves, mods, caches, and settings persist across runs.
+    /* Default NIER_DATA to RECOMPLAUNCHER_DATA when launched from RecompLauncher,
+     * otherwise a writable Linux XDG data directory instead of /sdcard/NieR so
+     * libecho_game.so, saves, mods, caches, and settings persist across runs.
      * Respects an optional user-chosen path in $XDG_CONFIG_HOME/echo-recomp/data_dir.txt. */
     if (!getenv("NIER_DATA") || !getenv("NIER_DATA")[0]) {
+        const char *rl_data = getenv("RECOMPLAUNCHER_DATA");
         const char *xdg_cfg = getenv("XDG_CONFIG_HOME");
         const char *xdg = getenv("XDG_DATA_HOME");
         const char *home = getenv("HOME");
         char data_dir[1024];
         data_dir[0] = '\0';
 
+        if (rl_data && rl_data[0]) {
+            snprintf(data_dir, sizeof data_dir, "%s", rl_data);
+        }
+
         char cfg_path[1024];
-        if (xdg_cfg && xdg_cfg[0]) {
+        if (data_dir[0]) {
+            cfg_path[0] = '\0';
+        } else if (xdg_cfg && xdg_cfg[0]) {
             snprintf(cfg_path, sizeof cfg_path, "%s/echo-recomp/data_dir.txt", xdg_cfg);
         } else if (home && home[0]) {
             snprintf(cfg_path, sizeof cfg_path, "%s/.config/echo-recomp/data_dir.txt", home);
@@ -139,6 +154,10 @@ int main(int argc, char **argv) {
                 fclose(gf);
             }
         }
+    }
+
+    if (prepare_mode) {
+        return echo_prepare_headless(game_dir);
     }
 
     LOG("[echo-recomp] starting with game_dir=%s\n", game_dir);

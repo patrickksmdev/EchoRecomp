@@ -15,6 +15,12 @@ extern "C" {
 bool echo_run_launcher(const char *initial_game_dir, const char *reason,
                        char *out_game_dir, size_t out_size);
 
+/* Windowless setup mode (--prepare) for launchers such as RecompLauncher.
+ * Validates game_dir, builds libecho_game.so if missing or outdated, prints
+ * "progress <0..1> <text>" lines to stdout, and prints "wrong-input game <reason>"
+ * on invalid game folders. Returns 0 on success, non-zero on failure. */
+int echo_prepare_headless(const char *game_dir);
+
 #ifdef __cplusplus
 }
 #endif
