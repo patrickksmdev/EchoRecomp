@@ -25,9 +25,9 @@ mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/echo-recomp"
 
 install -m 755 "$EXE" "$APPDIR/usr/bin/echo_recomp"
 install -m 755 "$ROOT/tools/linux/AppRun" "$APPDIR/AppRun"
-install -m 644 "$ROOT/tools/linux/echo-recomp.desktop" "$APPDIR/echo-recomp.desktop"
+install -m 644 "$ROOT/tools/linux/echo-recomp.desktop" "$APPDIR/io.github.patrickksmdev.EchoRecomp.desktop"
 mkdir -p "$APPDIR/usr/share/applications"
-install -m 644 "$ROOT/tools/linux/echo-recomp.desktop" "$APPDIR/usr/share/applications/echo-recomp.desktop"
+install -m 644 "$ROOT/tools/linux/echo-recomp.desktop" "$APPDIR/usr/share/applications/io.github.patrickksmdev.EchoRecomp.desktop"
 install -m 644 "$ROOT/tools/linux/echo-recomp.svg" "$APPDIR/echo-recomp.svg"
 if [ -f "$ROOT/tools/linux/echo-recomp.png" ]; then
     install -m 644 "$ROOT/tools/linux/echo-recomp.png" "$APPDIR/echo-recomp.png"
