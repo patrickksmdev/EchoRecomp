@@ -21,7 +21,7 @@ extern void hle_os_signal_event_addr(uint64_t addr);
 #define MOVIE_FLAG_EOS      4u
 
 #define NUM_IN_BUFS         4
-#define NUM_OUT_BUFS        4
+#define NUM_OUT_BUFS        8
 #define INITIAL_IN_CAP      (2u * 1024u * 1024u)
 
 // movie::DecoderOutputFormat (Switch SDK)
@@ -170,7 +170,7 @@ static int decoder_open_codec(MovieDecoder *d) {
     d->ctx = avcodec_alloc_context3(codec);
     if (!d->ctx) return -1;
     d->ctx->thread_count = 4;
-    d->ctx->thread_type = FF_THREAD_SLICE;
+    d->ctx->thread_type = FF_THREAD_FRAME;
     d->ctx->width = d->width;
     d->ctx->height = d->height;
     if (avcodec_open2(d->ctx, codec, NULL) < 0) {
@@ -252,7 +252,11 @@ static void convert_and_store_frame(MovieDecoder *d, AVFrame *f, int *fmt_change
     if (oi < 0) {
         // Recycle oldest ready frame so video keeps moving smoothly
         oi = q_pop(d->ready_out, &d->ready_out_head, &d->ready_out_cnt, NUM_OUT_BUFS);
-        if (oi < 0) return;
+        if (oi < 0) {
+            static int s_drop = 0;
+            if (s_drop < 10) { s_drop++; LOG("[movie] WARN: dropped frame (all %d out bufs held)\n", NUM_OUT_BUFS); }
+            return;
+        }
     }
     MovieOutBuf *ob = &d->out_bufs[oi];
     size_t need = calc_out_frame_size(d);
@@ -466,13 +470,27 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
             d->pkt->size = sz;
             d->pkt->pts = pts;
             int sr = avcodec_send_packet(d->ctx, d->pkt);
-            if (sr == 0 || sr == AVERROR(EAGAIN)) {
+            if (sr == AVERROR(EAGAIN)) {
                 while (avcodec_receive_frame(d->ctx, d->frame) == 0) {
                     convert_and_store_frame(d, d->frame, &fmt_changed);
                     got_out = 1;
                     av_frame_unref(d->frame);
                 }
+                sr = avcodec_send_packet(d->ctx, d->pkt);
             }
+            if (sr == 0) {
+                while (avcodec_receive_frame(d->ctx, d->frame) == 0) {
+                    convert_and_store_frame(d, d->frame, &fmt_changed);
+                    got_out = 1;
+                    av_frame_unref(d->frame);
+                }
+            } else {
+                static int s_err = 0;
+                if (s_err < 10) { s_err++; LOG("[movie] WARN: avcodec_send_packet err=%d sz=%d\n", sr, sz); }
+            }
+        } else if (sz > 0 && (off < 0 || (size_t)(off + sz) > d->in_bufs[idx].cap)) {
+            static int s_ovf = 0;
+            if (s_ovf < 10) { s_ovf++; LOG("[movie] WARN: packet too big off=%d sz=%d cap=%zu\n", off, sz, d->in_bufs[idx].cap); }
         }
         if (flags & MOVIE_FLAG_EOS) {
             if (d->ctx) {
