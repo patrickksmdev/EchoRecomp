@@ -6773,7 +6773,14 @@ void Executor::copy_texture(const cmd::CopyTexture& c) {
     flush_clears(c.dst);
     apply_texel_writes(*c.src);
     // Lo que la CPU escribió en el destino antes de la copia, debajo de ella (si aún no es de la GPU, subiéndolo entero).
-    if (apply_texel_writes(*c.dst) && !c.dst->gpu_written) upload(*c.dst);
+    // También en copias parciales o de un mip concreto (p. ej. streaming de mips BC en UE5), para que el resto de mips
+    // no queden con basura de VRAM antes de marcar gpu_written = true.
+    const bool had_texel_writes = apply_texel_writes(*c.dst);
+    const bool partial_dst = c.dst->desc.levels > 1 || c.dst_region.x != 0 || c.dst_region.y != 0 ||
+                             c.dst_region.width < c.dst->desc.width || c.dst_region.height < c.dst->desc.height;
+    if (!c.dst->gpu_written && c.dst->storage &&
+        (had_texel_writes || (partial_dst && c.dst->aspect == VK_IMAGE_ASPECT_COLOR_BIT)))
+        upload(*c.dst);
     upload(*c.src);
     c.dst->gpu_written = true;
     note_texture_gpu_write(*c.dst, "CopyTexture");
