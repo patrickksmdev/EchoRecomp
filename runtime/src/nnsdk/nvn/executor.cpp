@@ -7779,14 +7779,14 @@ VkBufferView Executor::texel_binding(Stage s, const ProgramStage& ps, const Reso
         const VkFormat bound = format;
         if (r.is_integer) {
             switch (format) {
-                case VK_FORMAT_R8_SINT: format = VK_FORMAT_R8_UINT; break;
-                case VK_FORMAT_R16_SINT: format = VK_FORMAT_R16_UINT; break;
+                case VK_FORMAT_R8_UNORM: case VK_FORMAT_R8_SINT: format = VK_FORMAT_R8_UINT; break;
+                case VK_FORMAT_R16_UNORM: case VK_FORMAT_R16_SINT: case VK_FORMAT_R16_SFLOAT: format = VK_FORMAT_R16_UINT; break;
                 case VK_FORMAT_R32_SINT: case VK_FORMAT_R32_SFLOAT: format = VK_FORMAT_R32_UINT; break;
-                case VK_FORMAT_R8G8_SINT: format = VK_FORMAT_R8G8_UINT; break;
-                case VK_FORMAT_R16G16_SINT: format = VK_FORMAT_R16G16_UINT; break;
+                case VK_FORMAT_R8G8_UNORM: case VK_FORMAT_R8G8_SINT: format = VK_FORMAT_R8G8_UINT; break;
+                case VK_FORMAT_R16G16_UNORM: case VK_FORMAT_R16G16_SINT: case VK_FORMAT_R16G16_SFLOAT: format = VK_FORMAT_R16G16_UINT; break;
                 case VK_FORMAT_R32G32_SINT: case VK_FORMAT_R32G32_SFLOAT: format = VK_FORMAT_R32G32_UINT; break;
-                case VK_FORMAT_R8G8B8A8_SINT: format = VK_FORMAT_R8G8B8A8_UINT; break;
-                case VK_FORMAT_R16G16B16A16_SINT: format = VK_FORMAT_R16G16B16A16_UINT; break;
+                case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SINT: format = VK_FORMAT_R8G8B8A8_UINT; break;
+                case VK_FORMAT_R16G16B16A16_UNORM: case VK_FORMAT_R16G16B16A16_SINT: case VK_FORMAT_R16G16B16A16_SFLOAT: format = VK_FORMAT_R16G16B16A16_UINT; break;
                 case VK_FORMAT_R32G32B32A32_SINT: case VK_FORMAT_R32G32B32A32_SFLOAT: format = VK_FORMAT_R32G32B32A32_UINT; break;
                 default: break;
             }
@@ -11635,6 +11635,18 @@ void Executor::dispatch(const cmd::Dispatch& v) {
     // Las uniones de overlays, antes de los descriptores (ver prepare_dispatch_overlays). Tras descartar los dispatch que
     // no se ejecutan (sin overlays para ellos) y con writer_ ya puesto (vigilar_nan). Los argumentos indirectos ya se
     // miraron: si una unión se traga su overlay, su hueco sigue intacto hasta que acabe este envío, y se leen antes.
+    // UE5 compute shader 4a8fd44bc135f16a does OpAtomicIAdd into the indirect draw buffer at c2[0x120].
+    // The CPU resets that buffer to [indexCount, 0, ...] in guest RAM between frames, which matches the previous
+    // CPU hash so overlay_unchanged() keeps the stale GPU overlay alive and instanceCount grows forever (100% GPU).
+    if (cs->print == 0x4a8fd44bc135f16aull) {
+        for (const Resource& r : cs->shader.resources) {
+            if (r.kind != Resource::ImageBuffer || r.set) continue;
+            uint64_t addr = 0, sz = 0;
+            VkFormat fmt = VK_FORMAT_UNDEFINED;
+            if (texel_range(Stage::Compute, *cs, r, &addr, &sz, &fmt) && addr && sz)
+                drop_overlays(addr, sz);
+        }
+    }
     prepare_dispatch_overlays();
     auto skipped = [&](const char* why) {  // DEPURACIÓN
         static int logged = 0;
