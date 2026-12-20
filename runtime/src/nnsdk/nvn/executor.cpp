@@ -7760,7 +7760,9 @@ VkBufferView Executor::texel_binding(Stage s, const ProgramStage& ps, const Reso
     // para los SINT y los float de 32 bits (los bits, tal cual). Declarado float con un buffer de enteros de 32 bits: la
     // vista float de 32 bits, que también deja los bits como están. Un entero de 8 o 16 bits leído como float no tiene
     // arreglo en la vista: en los pixel shaders lo cubre la variante entera del draw; en el resto se avisa.
-    if (resolved && !storage) {
+    // En storage también: p. ej. FClearUAV de UE5 (8e8f41ec14ed4ce2) declara OpTypeImage %f32 Buffer y escribe
+    // OpBitcast %f32x4 sobre buffers R32_UINT/R32_SINT; en Vulkan/RADV eso es indefinido y se perdían los clears.
+    if (resolved) {
         const VkFormat bound = format;
         if (r.is_integer) {
             switch (format) {
@@ -8950,8 +8952,15 @@ void Executor::draw(const cmd::Draw& in) {
             }
         }
         if (frame_ == trace_frame_) {
-            NVN_LOG("F indirecto en la GPU %#llx (índices %d en %#llx)\n", static_cast<unsigned long long>(d.indirect),
-                    d.index_type, static_cast<unsigned long long>(d.index_address));
+            if (args_host) {
+                const auto* a = reinterpret_cast<const uint32_t*>(args_host);
+                NVN_LOG("F indirecto en la GPU %#llx: [%u %u %u %d %u] (índices %d en %#llx)\n",
+                        static_cast<unsigned long long>(d.indirect), a[0], a[1], a[2], static_cast<int>(a[3]), a[4],
+                        d.index_type, static_cast<unsigned long long>(d.index_address));
+            } else {
+                NVN_LOG("F indirecto en la GPU %#llx (índices %d en %#llx)\n", static_cast<unsigned long long>(d.indirect),
+                        d.index_type, static_cast<unsigned long long>(d.index_address));
+            }
             VkDeviceSize io = 0, ao = 0;
             const Overlay* ia = find_overlay(d.index_address, 4, &io);
             const Overlay* aa = find_overlay(d.indirect, 20, &ao);
@@ -11558,7 +11567,9 @@ void Executor::dispatch(const cmd::Dispatch& v) {
                 snprintf(b, sizeof b, " u%d %#llx+%llu", k,
                          (unsigned long long)st_.bindings[static_cast<int>(Stage::Compute)].uniforms[k].address,
                          (unsigned long long)st_.bindings[static_cast<int>(Stage::Compute)].uniforms[k].size), ssbos += b;
-        NVN_LOG("F dispatch %u %u %u%s |%s\n", x, y, z, cs && cs->module ? "" : " (sin shader)", ssbos.c_str());
+        NVN_LOG("F dispatch %u %u %u cs %016llx%s |%s\n", x, y, z,
+                static_cast<unsigned long long>(cs ? cs->print : 0),
+                cs && cs->module ? "" : " (sin shader)", ssbos.c_str());
         if (cs) dump_stage_code(*cs, "traza_cs" + std::to_string(dispatches_));
     }
     if (vigilar_nan_) {  // DEPURACIÓN: quién escribe lo que se cree o escriba en este dispatch (ver Provenance)
