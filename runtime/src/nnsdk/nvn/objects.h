@@ -368,6 +368,7 @@ const ProgramStage* integer_variant(const ProgramStage& stage, uint32_t uint_tar
 // Identidad de una traducción (ProgramStage::spirv_id): huella del SPIR-V, de la etapa, de los genéricos y de lo que el
 // layout toma de cada recurso (tipo, set, binding, número). Dos etapas con la misma comparten pipelines y layouts.
 uint64_t spirv_identity(const nvnshader::Translated& t);
+void patch_shader_spirv(nvnshader::Translated& t, uint64_t print = 0);
 // Precalentado (ejecutor): espera a que la caché de SPIR-V esté leída (la abre si hacía falta); false si está apagada
 // o no llegó a tiempo. cached_translation: la traducción guardada con esa clave.
 bool shader_cache_ready(int timeout_ms);

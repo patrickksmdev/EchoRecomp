@@ -12746,6 +12746,7 @@ void Executor::async_loop() {
             nvnshader::Translated t;
             ok = cached_translation(job.rec.module[s], t) && spirv_identity(t) != 0;
             if (!ok) break;
+            nvn::patch_shader_spirv(t);
             VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
             info.codeSize = t.spirv.size() * sizeof(uint32_t);
             info.pCode = t.spirv.data();
@@ -12984,6 +12985,7 @@ void Executor::warm_up() {
                 r.meta.spirv.clear();
                 r.meta.spirv.shrink_to_fit();
                 if (module) {
+                    nvn::patch_shader_spirv(t);
                     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
                     info.codeSize = t.spirv.size() * sizeof(uint32_t);
                     info.pCode = t.spirv.data();
@@ -12993,6 +12995,7 @@ void Executor::warm_up() {
         } else if (r.ok && module && !r.module) {  // primero como base, ahora como módulo
             nvnshader::Translated t;
             if (cached_translation(key, t)) {
+                nvn::patch_shader_spirv(t);
                 VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
                 info.codeSize = t.spirv.size() * sizeof(uint32_t);
                 info.pCode = t.spirv.data();
