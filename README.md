@@ -117,6 +117,7 @@ Enabled/disabled state is persisted in `$NIER_DATA/disabled_mods.txt` and can be
 - `runtime/` — Host runtime (CPU state, dispatch, kernel/OS HLE, filesystem/LayeredFS, SDL2 audio, FFmpeg VP9 movie decoder, NVN-over-Vulkan, ImGui overlay).
 - `third_party/` — External dependencies (fetched via `tools/setup.sh`, plus local `imgui/`).
 - `STATUS.md` — Detailed changelog, verified fixes, and known issues.
+- `recomplauncher.json` — [RecompLauncher](https://github.com/elripalda/RecompLauncher) integration manifest.
 
 ## Credits & Acknowledgments
 

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "patrickksmdev/EchoRecomp",
+  "inputs": {
+    "game": {
+      "label": "Final Fantasy Resonance v1.0.1 (extracted exefs and romfs folder)",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    }
+  },
+  "start": {
+    "program": [
+      "echo_recomp",
+      "EchoRecomp-v0.1.0-x86_64.AppImage"
+    ],
+    "args": [
+      "{input:game}"
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{local}/echo-recomp/echo_settings.ini"
+        }
+      ]
+    }
+  ]
+}
