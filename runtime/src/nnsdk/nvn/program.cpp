@@ -501,6 +501,49 @@ bool translate_stage(nvn::ProgramStage& out, uint64_t previous_stores = ~0ull, i
         }
         NVN_LOG("shader %016llx (%s) volcado\n", static_cast<unsigned long long>(print), nvnshader::stage_name(out.shader.stage));
     }
+    // Pixelated fire shaders (prepass ec43bd071d361281, base pass 249b43816e8bc739) quantize UVs via floor(uv * N) + 0.5
+    // before OpImageSampleImplicitLod. On desktop Vulkan GPUs, the 2x2 quad straddling a cell boundary sees a massive
+    // dFdx/dFdy discontinuity and picks a deep mip level (mip 8-10), cutting 2px maze cracks through the flame.
+    // Force explicit Lod 0.0 on those two shaders (guarded by sin_fix_fuego_lod).
+    if ((print == 0xec43bd071d361281ull || print == 0x249b43816e8bc739ull) && !NVN_FLAG("sin_fix_fuego_lod")) {
+        auto& w = out.shader.spirv;
+        if (w.size() >= 5 && w[0] == 0x07230203u) {
+            constexpr uint32_t kOpTypeFloat = 22, kOpConstant = 43, kOpImageSampleImplicitLod = 87,
+                               kOpImageSampleExplicitLod = 88, kLodMask = 2;
+            uint32_t f32_id = 0, zero_id = 0;
+            for (size_t k = 5; k < w.size();) {
+                const uint32_t cnt = w[k] >> 16, op = w[k] & 0xFFFFu;
+                if (!cnt || k + cnt > w.size()) break;
+                if (op == kOpTypeFloat && cnt >= 3 && w[k + 2] == 32) f32_id = w[k + 1];
+                else if (op == kOpConstant && cnt == 4 && f32_id && w[k + 1] == f32_id && w[k + 3] == 0u)
+                    zero_id = w[k + 2];
+                k += cnt;
+            }
+            if (zero_id) {
+                std::vector<uint32_t> patched;
+                patched.reserve(w.size() + 32);
+                patched.insert(patched.end(), w.begin(), w.begin() + 5);
+                for (size_t k = 5; k < w.size();) {
+                    const uint32_t cnt = w[k] >> 16, op = w[k] & 0xFFFFu;
+                    if (!cnt || k + cnt > w.size()) break;
+                    if (op == kOpImageSampleImplicitLod && (cnt == 5 || cnt == 7)) {
+                        patched.push_back((7u << 16) | kOpImageSampleExplicitLod);
+                        patched.push_back(w[k + 1]);
+                        patched.push_back(w[k + 2]);
+                        patched.push_back(w[k + 3]);
+                        patched.push_back(w[k + 4]);
+                        patched.push_back(kLodMask);
+                        patched.push_back(zero_id);
+                    } else {
+                        patched.insert(patched.end(), w.begin() + static_cast<std::ptrdiff_t>(k),
+                                       w.begin() + static_cast<std::ptrdiff_t>(k + cnt));
+                    }
+                    k += cnt;
+                }
+                w = std::move(patched);
+            }
+        }
+    }
     if (out.shader.stage == nvnshader::Stage::Fragment && !NVN_FLAG("sin_bias_fragdepth")) {
         auto& w = out.shader.spirv;
         if (w.size() >= 5 && w[0] == 0x07230203u) {
