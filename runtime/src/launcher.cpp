@@ -158,6 +158,8 @@ std::string pick_directory_dialog() {
 struct BuildState {
     std::mutex mu;
     std::string log;
+    std::string log_path;
+    FILE* log_fp = nullptr;
     std::atomic<bool> running{false};
     std::atomic<bool> cancel{false};
     std::atomic<int> active_pid{-1};
@@ -166,12 +168,39 @@ struct BuildState {
     std::atomic<bool> finished_ok{false};
     std::atomic<bool> failed{false};
 
+    void open_log_file() {
+        std::lock_guard lock(mu);
+        if (log_fp) {
+            fclose(log_fp);
+            log_fp = nullptr;
+        }
+        std::string dir = nier_data_dir();
+        mkdir(dir.c_str(), 0755);
+        log_path = dir + "/launcher.log";
+        log_fp = fopen(log_path.c_str(), "wb");
+    }
+
+    void close_log_file() {
+        std::lock_guard lock(mu);
+        if (log_fp) {
+            fflush(log_fp);
+            fclose(log_fp);
+            log_fp = nullptr;
+        }
+    }
+
     void append(const std::string& line) {
         std::lock_guard lock(mu);
         log += line;
         if (log.size() > 128 * 1024) {
             log.erase(0, log.size() - 96 * 1024);
         }
+        if (log_fp) {
+            fwrite(line.data(), 1, line.size(), log_fp);
+            fflush(log_fp);
+        }
+        fwrite(line.data(), 1, line.size(), stderr);
+        fflush(stderr);
     }
 
     void set_status(const std::string& s) {
@@ -228,6 +257,7 @@ void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::s
         std::lock_guard lock(st.mu);
         st.log.clear();
     }
+    st.open_log_file();
     st.running.store(true);
     st.cancel.store(false);
     st.finished_ok.store(false);
@@ -317,6 +347,7 @@ void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::s
             st.set_status(std::string(e.what()) + " (open Details for log)");
         }
     out:
+        st.close_log_file();
         st.running.store(false);
     }).detach();
 }
@@ -866,6 +897,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
                 ImGui::Checkbox("Compile library", &do_cmake);
                 ImGui::EndDisabled();
 
+                ImGui::TextDisabled("Log file: %s/launcher.log", nier_data_dir().c_str());
                 ImGui::BeginChild("BuildLog", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
                 {
                     std::lock_guard lock(state.mu);
