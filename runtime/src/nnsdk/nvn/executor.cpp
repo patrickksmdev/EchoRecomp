@@ -9492,8 +9492,11 @@ void Executor::draw(const cmd::Draw& in) {
     if (depth_lequal_ && st_.depth_stencil.depth_func == kDepthEqual) st_.depth_stencil.depth_func = kDepthLequal;
     if (depth_gequal_ && st_.depth_stencil.depth_func == kDepthEqual) st_.depth_stencil.depth_func = kDepthGequal;
     if (st_.depth_stencil.depth_func == kDepthEqual && !st_.depth_stencil.depth_write && rp_color_count_ >= 2 &&
-        !NVN_FLAG("sin_bias_fragdepth"))
-        st_.depth_stencil.depth_func = kDepthGequal;
+        !NVN_FLAG("sin_bias_fragdepth")) {
+        const ProgramStage* fs = st_.stages[static_cast<int>(Stage::Fragment)];
+        if (fs && fs->depth_replacing && fs->print == 0xb4f4b997dd5d15f5ull)
+            st_.depth_stencil.depth_func = kDepthLequal;
+    }
     VkPipeline p = pipeline(d, rp_, l, rp_color_count_, rp_samples_);
     st_.color.blend_enable = saved_blend;
     st_.depth_stencil = saved_depth;

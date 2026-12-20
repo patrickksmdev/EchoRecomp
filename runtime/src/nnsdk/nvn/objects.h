@@ -218,6 +218,7 @@ struct ProgramStage {
     // Geometry shader de la compactación de NieR (pre-pase de profundidad): escribe la lista de triángulos visibles y sus
     // argumentos indirectos, que ya no usamos (el pase de color dibuja la malla entera, ver culled_draws_).
     bool compaction_gs = false;
+    bool depth_replacing = false;
     uint64_t code = 0;  // dirección del código (NVN solo lo lee al dibujar: se traduce en el executor)
     // Copia del código y de la sección de control tomada al grabar el BindProgram (snapshot_stage): code y control apuntan
     // a ella y code_size dice cuánto se puede leer. Unity (Disco Elysium) reutiliza la memoria de sus shaders con comandos
@@ -368,7 +369,7 @@ const ProgramStage* integer_variant(const ProgramStage& stage, uint32_t uint_tar
 // Identidad de una traducción (ProgramStage::spirv_id): huella del SPIR-V, de la etapa, de los genéricos y de lo que el
 // layout toma de cada recurso (tipo, set, binding, número). Dos etapas con la misma comparten pipelines y layouts.
 uint64_t spirv_identity(const nvnshader::Translated& t);
-void patch_shader_spirv(nvnshader::Translated& t, uint64_t print = 0);
+bool patch_shader_spirv(nvnshader::Translated& t, uint64_t print = 0);
 // Precalentado (ejecutor): espera a que la caché de SPIR-V esté leída (la abre si hacía falta); false si está apagada
 // o no llegó a tiempo. cached_translation: la traducción guardada con esa clave.
 bool shader_cache_ready(int timeout_ms);

@@ -504,7 +504,7 @@ bool translate_stage(nvn::ProgramStage& out, uint64_t previous_stores = ~0ull, i
         }
         NVN_LOG("shader %016llx (%s) volcado\n", static_cast<unsigned long long>(print), nvnshader::stage_name(out.shader.stage));
     }
-    nvn::patch_shader_spirv(out.shader, print);
+    out.depth_replacing = nvn::patch_shader_spirv(out.shader, print);
     if (out.shader.has_brx) {  // para ampliar la lista de c1_allowed sin adivinar
         NVN_LOG("shader %016llx (%s) con switch: tablas de c1 %s\n", static_cast<unsigned long long>(print),
                 nvnshader::stage_name(out.shader.stage), options.constants ? "sí" : "no");
@@ -1179,10 +1179,11 @@ const nvn::ProgramStage* nvn::integer_variant(const ProgramStage& stage, uint32_
     return slot->module ? slot.get() : nullptr;
 }
 
-void nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
-    if (t.stage != nvnshader::Stage::Fragment) return;
+bool nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
+    if (t.stage != nvnshader::Stage::Fragment) return false;
     auto& w = t.spirv;
-    if (w.size() < 5 || w[0] != 0x07230203u) return;
+    if (w.size() < 5 || w[0] != 0x07230203u) return false;
+    bool biased_frag_depth = false;
 
     // 1. Pixelated fire shaders (ec43bd071d361281, 249b43816e8bc739, 5ea8c21232840824, 7c03df0401c6c618, and other UE5
     // permutations with the same floor(uv * N) + OpImageSampleImplicitLod Bias signature) quantize UVs before sampling.
@@ -1277,11 +1278,12 @@ void nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
         for (uint32_t id : output_ids) {
             if (std::find(loc_ids.begin(), loc_ids.end(), id) != loc_ids.end()) out_locations++;
         }
-        if (depth_replacing && frag_depth_id && f32_id && glsl_id && first_func && out_locations >= 2) {
+        if (depth_replacing && frag_depth_id && f32_id && glsl_id && first_func && out_locations >= 2 &&
+            print == 0xb4f4b997dd5d15f5ull) {
             uint32_t bound = w[3];
             const uint32_t c_bias = bound++;
             const uint32_t c_one = existing_one_id ? existing_one_id : bound++;
-            const uint32_t bias_bits = 0x3f800011u;  // 1.00000203f (~17 ULPs in reverse-Z)
+            const uint32_t bias_bits = 0x3f7ffffdu;  // 0.99999964f (~-3 ULPs in reverse-Z, paired with EQUAL -> LEQUAL)
             const uint32_t one_bits = 0x3f800000u;   // 1.0f
             std::vector<uint32_t> patched;
             patched.reserve(w.size() + 32);
@@ -1328,8 +1330,10 @@ void nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
             }
             patched[3] = bound;
             w = std::move(patched);
+            biased_frag_depth = true;
         }
     }
+    return biased_frag_depth;
 }
 
 // 8 bytes por paso y mezcla final (como hash_bytes del ejecutor): ~10 µs para el SPIR-V de un pixel shader de MH Rise.
