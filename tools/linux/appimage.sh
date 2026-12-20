@@ -26,7 +26,19 @@ mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/echo-recomp"
 install -m 755 "$EXE" "$APPDIR/usr/bin/echo_recomp"
 install -m 755 "$ROOT/tools/linux/AppRun" "$APPDIR/AppRun"
 install -m 644 "$ROOT/tools/linux/echo-recomp.desktop" "$APPDIR/echo-recomp.desktop"
+mkdir -p "$APPDIR/usr/share/applications"
+install -m 644 "$ROOT/tools/linux/echo-recomp.desktop" "$APPDIR/usr/share/applications/echo-recomp.desktop"
 install -m 644 "$ROOT/tools/linux/echo-recomp.svg" "$APPDIR/echo-recomp.svg"
+if [ -f "$ROOT/tools/linux/echo-recomp.png" ]; then
+    install -m 644 "$ROOT/tools/linux/echo-recomp.png" "$APPDIR/echo-recomp.png"
+    mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+    install -m 644 "$ROOT/tools/linux/echo-recomp.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/echo-recomp.png"
+    ln -sf echo-recomp.png "$APPDIR/.DirIcon"
+fi
+if [ -f "$ROOT/tools/linux/echo-recomp.appdata.xml" ]; then
+    mkdir -p "$APPDIR/usr/share/metainfo"
+    install -m 644 "$ROOT/tools/linux/echo-recomp.appdata.xml" "$APPDIR/usr/share/metainfo/io.github.patrickksmdev.EchoRecomp.appdata.xml"
+fi
 if [ -f "$ROOT/recomplauncher.json" ]; then
     install -m 644 "$ROOT/recomplauncher.json" "$APPDIR/recomplauncher.json"
 fi

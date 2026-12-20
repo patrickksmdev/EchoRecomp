@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.patrickksmdev.EchoRecomp</id>
+  <name>echo-recomp</name>
+  <summary>Static recompilation runtime for Final Fantasy Resonance</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.patrickksmdev">
+    <name>patrickksmdev</name>
+  </developer>
+  <description>
+    <p>
+      Static recompilation runtime and toolchain (AArch64 to C to x86-64 Linux)
+      for Final Fantasy Resonance (UE5, Switch v1.0.1). Requires your own legally
+      extracted game files.
+    </p>
+  </description>
+  <launchable type="desktop-id">echo-recomp.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <url type="homepage">https://github.com/patrickksmdev/EchoRecomp</url>
+  <url type="bugtracker">https://github.com/patrickksmdev/EchoRecomp/issues</url>
+  <provides>
+    <binary>echo_recomp</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+  </categories>
+</component>
