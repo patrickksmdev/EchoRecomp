@@ -3,6 +3,8 @@
 Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) for *Final Fantasy Resonance* (UE5, Switch v1.0.1).
 
 > **Note:** This repository contains **no game code, keys, or assets**. You must provide your own legally extracted `exefs/` and `romfs/` directories outside the repository (default: `../game`).
+>
+> **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
 
 ## Current Status (`v0.1.0`)
 
