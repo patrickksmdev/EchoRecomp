@@ -60,18 +60,21 @@ constexpr int kTarget1D = 0, kTarget2D = 1, kTarget3D = 2, kTarget1DArray = 3, k
               kTarget2DMultisample = 5, kTarget2DMultisampleArray = 6, kTargetRectangle = 7, kTargetCube = 8,
               kTargetCubeArray = 9, kTargetBuffer = 10;
 
-// NVNtextureView: vive dentro del struct del juego (≤ 40 bytes). flags dice qué campos valen.
+// NVNtextureView: vive dentro del struct del juego (16 bytes en la ABI de NVN en Switch;
+// UE5 reserva arrays con stride 0x10). flags dice qué campos valen.
 struct TextureViewDesc {
-    uint16_t flags;
-    uint8_t depth_stencil_mode, pad;
-    int16_t base_level, levels;
-    int32_t base_layer, layers;
-    int32_t format, target;
+    uint8_t flags;
+    uint8_t depth_stencil_mode;
+    int8_t base_level, levels;
+    int16_t base_layer, layers;
+    int16_t format;
+    int8_t target;
+    uint8_t pad;
     uint8_t swizzle[4];
 };
-static_assert(sizeof(TextureViewDesc) <= 40);
-constexpr uint16_t kViewLevels = 1, kViewLayers = 2, kViewFormat = 4, kViewTarget = 8, kViewDepthStencil = 16,
-                   kViewSwizzle = 32;
+static_assert(sizeof(TextureViewDesc) == 16);
+constexpr uint8_t kViewLevels = 1, kViewLayers = 2, kViewFormat = 4, kViewTarget = 8, kViewDepthStencil = 16,
+                  kViewSwizzle = 32;
 
 struct Texture {
     // Único en toda la ejecución (nunca se reutiliza, al contrario que la dirección del objeto): clave de

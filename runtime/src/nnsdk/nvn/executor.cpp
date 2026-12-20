@@ -5152,7 +5152,7 @@ uint32_t Executor::attachment_layers(const Texture& t, const TextureViewDesc& v)
     if (total > 1 && (v.flags & kViewLayers)) {
         // Con capas en la vista (nvnTextureViewSetLayers: primera y cuántas; 0 = todas las que quedan). Unreal Engine 5
         // pone 0+0 en sus texturas 3D pintadas por cortes: todas. Una sola capa pedida, o una primera capa sin cuenta, es una.
-        const uint32_t base = static_cast<uint32_t>(std::max(v.base_layer, 0));
+        const uint32_t base = static_cast<uint32_t>(std::max<int>(v.base_layer, 0));
         if (base >= total) return 1;
         layers = v.layers > 1 ? std::min<uint32_t>(static_cast<uint32_t>(v.layers), total - base)
                               : v.layers == 0 && base == 0 ? total : 1;
