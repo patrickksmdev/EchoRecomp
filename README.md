@@ -98,3 +98,38 @@ Enabled/disabled state is persisted in `$NIER_DATA/disabled_mods.txt` and can be
 - `runtime/` — Host runtime (CPU state, dispatch, kernel/OS HLE, filesystem/LayeredFS, SDL2 audio, FFmpeg VP9 movie decoder, NVN-over-Vulkan, ImGui overlay).
 - `third_party/` — External dependencies (fetched via `tools/setup.sh`, plus local `imgui/`).
 - `STATUS.md` — Detailed changelog, verified fixes, and known issues.
+
+## Credits & Acknowledgments
+
+`echo-recomp` builds on the work of the following projects:
+
+### Upstream Recompilation Projects
+- **[LASRecomp](https://github.com/peiikai/LASRecomp)** (MIT) — by Peiikai; static recompilation toolchain, NSO parser, and AArch64-to-C lifter architecture.
+- **[resonance-recomp](https://github.com/yuurhakids-blip/resonance-recomp)** (GPL-3.0-or-later) — NVN-over-Vulkan runtime, Eden shader recompiler integration, FSR 1 upscaling, `lsfg-vk` integration, and *Final Fantasy Resonance* runtime compatibility layer.
+
+### Build & Runtime Dependencies
+| Component | Use | License |
+| --- | --- | --- |
+| [Eden](https://git.eden-emu.dev/eden-emu/eden) | Shader recompiler (`src/shader_recompiler`, `src/common`), fetched via `tools/setup.sh` and patched with `tools/patches/` | GPL-3.0-or-later |
+| [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) | Frame-generation integration in `runtime/src/nnsdk/nvn/lsfg/` (no Lossless Scaling code or shaders included) | GPL-3.0-or-later |
+| [AMD FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) | Upscaling shaders (`runtime/src/nnsdk/nvn/shaders/`) | MIT |
+| [Dear ImGui](https://github.com/ocornut/imgui) | Settings overlay UI (`F1`) with SDL2 & Vulkan backends | MIT |
+| [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools) | SPIR-V optimizer (see `runtime/recompiler/LICENSE.SPIRV-Tools`) | Apache-2.0 |
+| [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers) | SPIR-V grammar headers | MIT-style (Khronos) |
+| [sirit](https://github.com/eden-emulator/sirit) | SPIR-V emitter used by the shader recompiler | BSD-3-Clause |
+| [{fmt}](https://github.com/fmtlib/fmt) | Formatting library used by Eden | MIT |
+| [Boost](https://www.boost.org/) | Header-only libraries used by Eden's shader recompiler | BSL-1.0 |
+| [libopus](https://opus-codec.org/) | Opus audio decoding (`nn::codec`) | BSD-3-Clause |
+| [SDL2](https://www.libsdl.org/) | Windowing, input, and audio output | zlib |
+| [Vulkan](https://www.vulkan.org/) | Graphics API and loader | Apache-2.0 / Khronos |
+| [FFmpeg](https://ffmpeg.org/) | VP9 cutscene decoding (`libavcodec`, `libavutil`, `libswscale`) | LGPL-2.1+ / GPL |
+| [Capstone](https://www.capstone-engine.org/) | AArch64 disassembly in Python tooling | BSD-3-Clause |
+| [Unicorn](https://www.unicorn-engine.org/) | CPU emulation for indirect jump-table analysis (`tools/fix_jumptables.py`) | GPL-2.0 |
+| [lz4](https://github.com/lz4/lz4) | NSO segment decompression in Python tooling | BSD-2-Clause |
+| [CMake](https://cmake.org/) / Clang / GCC / Python 3 & Tkinter | Build system, compilers, and `tools/builder_gui.py` | BSD-3-Clause / Apache-2.0 / GPL-3.0 / PSF |
+
+## License
+
+`echo-recomp`'s own code is licensed under the **[MIT License](LICENSE)**.
+
+This license does not cover *Final Fantasy Resonance* or any Square Enix or Nintendo property, nor the upstream and third-party components listed above (including GPL-3.0-or-later components such as `resonance-recomp`, Eden, and `lsfg-vk`), which keep their respective licenses.
