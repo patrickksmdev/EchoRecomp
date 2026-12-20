@@ -122,6 +122,12 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - `tools/linux/AppRun`: define `SDL_VIDEODRIVER=wayland` automaticamente quando `WAYLAND_DISPLAY` está presente (e `SDL_VIDEODRIVER` não foi definido), evitando que o `libSDL2` do Ubuntu 24.04 caia para X11/XWayland com swapchain `BGRA8_SRGB` (tela preta).
       - `runtime/src/nnsdk/nvn/window.cpp`: fallback de formato de swapchain passou a preferir `VK_FORMAT_B8G8R8A8_UNORM` antes de `SRGB` quando `VK_FORMAT_R8G8B8A8_UNORM` não está disponível (X11).
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.2-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.2`.
+    - **Preparação para release `v0.2.3`:**
+      - CI (`release.yml`): compilação do AppImage no `ubuntu-24.04` atualizada para `clang-19`/`clang++-19` (corrigindo a tela preta do AppImage mantendo compatibilidade glibc 2.39), instalação de `appstream` e cache `actions/cache@v4` de `third_party/`.
+      - `tools/setup.sh`: adicionado fallback automático para o espelho oficial do Eden no GitHub (`eden-emulator/mirror.git`) quando `git.eden-emu.dev` retorna `403`.
+      - `tools/linux/appimage.sh` + `tools/linux/echo-recomp.appdata.xml`: alinhados nomes `.desktop`/`.appdata.xml` para `io.github.patrickksmdev.EchoRecomp`, eliminando warnings do `appimagetool`.
+      - `runtime/src/nnsdk/nvn/executor.cpp`: corrigido warning `-Wdeprecated-volatile` no `crumb_map_`.
+      - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.3-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.3`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
