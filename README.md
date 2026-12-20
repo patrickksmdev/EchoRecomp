@@ -28,10 +28,20 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 - Vulkan SDK / loader (`libvulkan-dev` / `vulkan-icd-loader`)
 - FFmpeg (`libavcodec`, `libavutil`, `libswscale`)
 - `zlib`, `libopus`
-- Dear ImGui (placed in `third_party/imgui` with `backends/imgui_impl_sdl2.cpp` and `backends/imgui_impl_vulkan.cpp`)
+- Dear ImGui (placed in `third_party/imgui` with `backends/imgui_impl_sdl2.cpp` and `backends/imgui_impl_vulkan.cpp`; cloned automatically by `tools/builder_gui.py`)
+- Optional: `tkinter` (`python3-tk` / `tk`) for the graphical Compiler GUI
 
 ## Building
 
+### Option A: Compiler GUI (Recommended)
+```bash
+python3 tools/builder_gui.py
+```
+The GUI validates your extracted game directory (`exefs/main`, `exefs/subsdk0`, `romfs/`), checks system dependencies, fetches `third_party/` (including Dear ImGui), generates `generated/` C sources, runs `fix_jumptables.py`, builds the Release binary, and lets you launch the game directly.
+
+Run `python3 tools/builder_gui.py --check` for a quick CLI environment check.
+
+### Option B: Command Line
 1. Fetch third-party shader recompiler dependencies:
    ```bash
    ./tools/setup.sh
