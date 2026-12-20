@@ -46,12 +46,12 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - **Load Save (`__dynamic_cast`):** 100% resolvido! Implementado `__dynamic_cast` Itanium C++ ABI em `runtime/src/hle_libc.c`.
    - **Crash handler (`main.c`):** handler para `SIGSEGV`/`SIGBUS`/`SIGABRT` com `guest pc`/`lr`/`x0..x2` e `backtrace()`.
    - **`nn::os::MultiWait` (`hle_nn_os.c`):** implementado (`InitializeMultiWait`, `FinalizeMultiWait`, `InitializeMultiWaitHolder`, `FinalizeMultiWaitHolder`, `LinkMultiWaitHolder`, `UnlinkMultiWaitHolder`, `WaitAny`, `TimedWaitAny`).
-   - **`movie::Decoder` (`runtime/src/hle_movie.c`):** 100% funcional via FFmpeg (`AV_CODEC_ID_VP9` + `sws_scale` NV12)! Corrigida a ordem real dos 17 slots da vtable de `subsdk0` (`0x7100523998`). Validado em headless decodificando frames `1920x1080` VP9 continuamente sem crashes.
+   - **`movie::Decoder` (`runtime/src/hle_movie.c`):** 100% funcional via FFmpeg (`AV_CODEC_ID_VP9` + `sws_scale` NV12)! Corrigida a ordem real dos 17 slots da vtable de `subsdk0` (`0x7100523998`), adicionadas as chaves `nv12-*` em `MediaData`, `memcpy` no buffer do jogo com `defer_free_out_buf` (elimina crash UAF na transição `MV_Title -> MV_Opening`), e `thread_type = FF_THREAD_SLICE` (4 threads) para reduzir a latência dos primeiros frames.
+   - **`nn::oe::GetProgramTotalActiveTime` (`runtime/src/hle_nn_os.c`):** implementado com `CLOCK_MONOTONIC` em nanossegundos — era o relógio de sincronização que travava os vídeos no frame #1 (tela roxa escura `RGB=(1, 0, 1)`).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Validar vídeos (background do menu inicial e introdução) no desktop.**
-2. **Jump tables restantes (160/5.937):**
+1. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
-3. **Limpeza de logs temporários:**
+2. **Limpeza de logs temporários:**
    - `generated/main_100.c`, `generated/main_1867.c`, e logs `[movie]` de `runtime/src/hle_movie.c` quando concluído.
 
 ## Comandos úteis

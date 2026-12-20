@@ -169,7 +169,8 @@ static int decoder_open_codec(MovieDecoder *d) {
     }
     d->ctx = avcodec_alloc_context3(codec);
     if (!d->ctx) return -1;
-    d->ctx->thread_count = 2;
+    d->ctx->thread_count = 4;
+    d->ctx->thread_type = FF_THREAD_SLICE;
     d->ctx->width = d->width;
     d->ctx->height = d->height;
     if (avcodec_open2(d->ctx, codec, NULL) < 0) {
