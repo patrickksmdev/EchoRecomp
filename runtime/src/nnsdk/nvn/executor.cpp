@@ -6789,6 +6789,8 @@ void Executor::copy_texture(const cmd::CopyTexture& c) {
         (had_texel_writes || (partial_dst && c.dst->aspect == VK_IMAGE_ASPECT_COLOR_BIT)))
         upload(*c.dst);
     upload(*c.src);
+    // Barrier between vkCmdCopyBufferToImage (in upload) and vkCmdCopyImage/vkCmdBlitImage (TRANSFER_WRITE -> READ/WRITE).
+    barrier();
     c.dst->gpu_written = true;
     note_texture_gpu_write(*c.dst, "CopyTexture");
     if (c.dst->desc.target == kTargetCube || c.dst->desc.target == kTargetCubeArray)
@@ -6881,6 +6883,7 @@ void Executor::downsample(const cmd::Downsample& c) {
     apply_texel_writes(*c.src);
     if (apply_texel_writes(*c.dst) && !c.dst->gpu_written) upload(*c.dst);
     upload(*c.src);
+    barrier();
     auto level = [](const TextureViewDesc& v) { return (v.flags & kViewLevels) ? static_cast<uint32_t>(v.base_level) : 0u; };
     auto layer = [](const TextureViewDesc& v) { return (v.flags & kViewLayers) ? static_cast<uint32_t>(v.base_layer) : 0u; };
     auto extent = [](const Texture& t, uint32_t l) {

@@ -98,10 +98,13 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Ampliado o log `diag_miniatura` em `copy_texture()` para exibir níveis/regiões/flags e adicionado aviso caso `vkCmdBlitImage` seja chamado em formato comprimido.
       - Isolado **`392cef2e8844554a`** como o **único** shader das árvores distantes com manchas (os impostors `18` índices × `163` instâncias). Testado bias em `gl_FragDepth` (`× 0.99999964` + `EQUAL → LEQUAL`) → causou piscamento em reverse-Z, revertido.
       - Confirmado em `/tmp/echo_wm_copy2.log` que `CopyTexture` de `32x64 -> 128x256` (`0x44`, `0x48`, `0x4b`, mips `l0..l6 -> l2..l8`) usa `vkCmdCopyImage` válido (zero blits comprimidos).
+    - **Barreira `TRANSFER_WRITE → TRANSFER_READ|WRITE` antes de `CopyTexture` / `Downsample`:** `runtime/src/nnsdk/nvn/executor.cpp`.
+      - `/tmp/echo_wm_src.log` confirmou que `c.src` (`32x64`, `64x64`) tinha blocos BC3/BC5 válidos na RAM; a causa raiz das manchas rosa/roxo/ciano/branco nas árvores distantes era falta de barreira entre `upload(*c.src)` (`vkCmdCopyBufferToImage`) e `vkCmdCopyImage` / `vkCmdBlitImage`, causando *data race* de GPU na AMD RDNA3.
+      - Adicionado `barrier();` após `upload(*c.src);` em `copy_texture()` e `downsample()`. Validado por screenshot do usuário: todas as manchas coloridas nas árvores distantes sumiram (agora verdes limpas).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Mapa do mundo — 2 bugs visuais menores restantes (comparado ao Switch original):**
-   - **Árvores distantes (colina topo esquerdo):** isoladas ao pixel shader **`392cef2e8844554a`** (impostors). `fs_tex2_180` (`sampled_view()`), bias de `gl_FragDepth` e `CopyTexture` (`vkCmdCopyImage`) já verificados; falta checar o conteúdo bruto de `128x256`/`128x128` (`0x44`/`0x48`/`0x4b` mips 0–1) ou o cálculo/texturas restantes do shader (`fs_tex2_188`, `fs_tex2_190`).
-   - **Espuma da costa:** está branca estourada com bloom excessivo em comparação ao azul claro/branco suave do original.
+1. **Mapa do mundo — detalhes visuais menores restantes (comparado ao Switch original):**
+   - **Árvores distantes:** manchas coloridas 100% resolvidas; agora parecem levemente transparentes (provavelmente `l0..l1` ainda com lixo de `upload(*c.dst)` ou dither/TAA). Com a barreira no lugar, testar `skip_bc_garbage` (`min_level = dl`) novamente é o próximo passo natural.
+   - **Espuma da costa:** está branca estourada com bloom excessivo em comparação ao azul claro/branco suave do original. (Nota: entrada da caverna também está com bloom vermelho/laranja forte.)
 2. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
 3. **Jump tables restantes (160/5.937):**
