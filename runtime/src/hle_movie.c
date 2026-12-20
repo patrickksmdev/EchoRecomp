@@ -208,13 +208,28 @@ static MovieDecoder *decoder_create(int type, int out_fmt, int mode, int priorit
     return d;
 }
 
+static void defer_free_out_buf(uint8_t *p) {
+    // Keep recently freed output buffers alive briefly so a render thread finishing a row memcpy
+    // across a MV_Title -> MV_Opening transition never hits use-after-free.
+    if (!p) return;
+    static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
+    static uint8_t *s_ring[16];
+    static int s_idx = 0;
+    pthread_mutex_lock(&s_lock);
+    uint8_t *old = s_ring[s_idx];
+    s_ring[s_idx] = p;
+    s_idx = (s_idx + 1) & 15;
+    pthread_mutex_unlock(&s_lock);
+    free(old);
+}
+
 static void decoder_destroy(MovieDecoder *d) {
     if (!d) return;
     decoder_close_codec(d);
     if (d->pkt) av_packet_free(&d->pkt);
     if (d->frame) av_frame_free(&d->frame);
     for (int i = 0; i < NUM_IN_BUFS; i++) free(d->in_bufs[i].data);
-    for (int i = 0; i < NUM_OUT_BUFS; i++) free(d->out_bufs[i].data);
+    for (int i = 0; i < NUM_OUT_BUFS; i++) defer_free_out_buf(d->out_bufs[i].data);
     pthread_mutex_destroy(&d->lock);
     free(d);
 }
@@ -286,6 +301,10 @@ static void write_format_mediadata(Cpu *c, MovieDecoder *d, uint64_t out_md) {
     call_media_set_int32(c, out_md, "stride", stride);
     call_media_set_int32(c, out_md, "slice-height", slice_h);
     call_media_set_int32(c, out_md, "color-format", color);
+    call_media_set_int32(c, out_md, "nv12-y-offset", 0);
+    call_media_set_int32(c, out_md, "nv12-y-stride", stride);
+    call_media_set_int32(c, out_md, "nv12-uv-offset", stride * slice_h);
+    call_media_set_int32(c, out_md, "nv12-uv-stride", stride);
     call_media_set_int32(c, out_md, "crop-left", 0);
     call_media_set_int32(c, out_md, "crop-top", 0);
     call_media_set_int32(c, out_md, "crop-right", w - 1);
@@ -523,11 +542,22 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
         int64_t pts = ob->pts_us;
         MovieDecoder snap = *d;
         pthread_mutex_unlock(&d->lock);
-        ST32(out_b + 0x00, 0);
-        ST32(out_b + 0x04, (uint32_t)sz);
-        ST64(out_b + 0x18, (uint64_t)cap);
-        ST64(out_b + 0x20, (uint64_t)pts);
-        ST64(out_b + 0x28, (uint64_t)(uintptr_t)base);
+        uint64_t game_base = LD64(out_b + 0x28);
+        size_t game_cap = (size_t)LD64(out_b + 0x18);
+        if (game_base && game_cap) {
+            // Copy into the game-supplied buffer instead of overwriting its pointer
+            size_t n = sz < game_cap ? sz : game_cap;
+            if (base && n) memcpy((void *)(uintptr_t)game_base, base, n);
+            ST32(out_b + 0x00, 0);
+            ST32(out_b + 0x04, (uint32_t)n);
+            ST64(out_b + 0x20, (uint64_t)pts);
+        } else {
+            ST32(out_b + 0x00, 0);
+            ST32(out_b + 0x04, (uint32_t)sz);
+            ST64(out_b + 0x18, (uint64_t)cap);
+            ST64(out_b + 0x20, (uint64_t)pts);
+            ST64(out_b + 0x28, (uint64_t)(uintptr_t)base);
+        }
         if (out_md) write_format_mediadata(c, &snap, out_md);
         c->x[0] = MOVIE_OK;
         return 1;
