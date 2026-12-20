@@ -33,8 +33,7 @@ cp -a "$ROOT/tools" "$APPDIR/usr/share/echo-recomp/tools"
 rm -rf "$APPDIR/usr/share/echo-recomp/tools/__pycache__" \
        "$APPDIR/usr/share/echo-recomp/tools/linux"
 mkdir -p "$APPDIR/usr/share/echo-recomp/runtime/src"
-cp -a "$ROOT/runtime/src/cpu.h" "$ROOT/runtime/src/simd.h" "$ROOT/runtime/src/gamelib.h" \
-      "$APPDIR/usr/share/echo-recomp/runtime/src/"
+cp -a "$ROOT"/runtime/src/*.h "$APPDIR/usr/share/echo-recomp/runtime/src/"
 cp -a "$ROOT/CMakeLists.txt" "$APPDIR/usr/share/echo-recomp/CMakeLists.txt"
 
 # Bundle required Python packages (unicorn, capstone, lz4) from .venv so users

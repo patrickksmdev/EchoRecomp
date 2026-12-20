@@ -324,13 +324,17 @@ void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::s
                          "' --target echo_game -j$(nproc)";
                 } else {
                     std::string out_so = nier_data_dir() + "/libecho_game.so";
+                    std::string obj_dir = wroot + "/obj";
                     std::string inc_dir = troot + "/runtime/src";
                     std::string entry_c = troot + "/tools/gamelib_entry.c";
-                    c4 = "mkdir -p '" + nier_data_dir() + "' && CC=$(command -v clang || command -v gcc) && "
-                         "\"$CC\" -O2 -shared -fPIC -Wl,--allow-shlib-undefined "
-                         "-Wno-unused-variable -Wno-unused-label -Wno-parentheses "
-                         "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                         "-I'" + inc_dir + "' '" + gen_dir + "'/*.c '" + entry_c + "' -o '" + out_so + "'";
+                    c4 = "mkdir -p '" + nier_data_dir() + "' '" + obj_dir + "' && "
+                         "CC=$(command -v clang || command -v gcc) && "
+                         "CFLAGS='-O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                         "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable -I" + inc_dir + "' && "
+                         "ls '" + gen_dir + "'/*.c '" + entry_c + "' | "
+                         "xargs -P $(nproc) -I{} sh -c 'out=\"" + obj_dir + "/$(basename \"$1\").o\"; "
+                         "[ \"$out\" -nt \"$1\" ] || '\"$CC\"' '\"$CFLAGS\"' -c \"$1\" -o \"$out\"' _ {} && "
+                         "\"$CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
                 }
                 if (run_shell_stream(c4, st) != 0) throw std::runtime_error("Failed while compiling the game library");
                 if (check_cancel()) goto out;
