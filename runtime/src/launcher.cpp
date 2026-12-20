@@ -93,20 +93,46 @@ bool validate_game_dir(const std::string& dir, std::string& out_msg) {
     return true;
 }
 
-std::string repo_root_guess() {
+struct LauncherPaths {
+    std::string tools_root;  // Contains tools/gen.py, tools/fix_jumptables.py, runtime/src/{cpu,simd,gamelib}.h
+    std::string work_root;   // Writable dir for generated/ and build/ (or $NIER_DATA for AppImage)
+    bool is_appimage = false;
+};
+
+LauncherPaths detect_paths() {
+    LauncherPaths out;
     char exe[1024];
     ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    std::string dir = ".";
     if (n > 0) {
         exe[n] = '\0';
         std::string p(exe);
         auto slash = p.rfind('/');
-        if (slash != std::string::npos) {
-            std::string dir = p.substr(0, slash);
-            if (file_ok(dir + "/../CMakeLists.txt")) return dir + "/..";
-            if (file_ok(dir + "/CMakeLists.txt")) return dir;
-        }
+        if (slash != std::string::npos) dir = p.substr(0, slash);
     }
-    return ".";
+
+    const char* appimg = getenv("APPIMAGE");
+    if (appimg && appimg[0]) {
+        out.is_appimage = true;
+    }
+
+    if (file_ok(dir + "/../tools/gen.py") && file_ok(dir + "/../CMakeLists.txt")) {
+        out.tools_root = dir + "/..";
+    } else if (file_ok(dir + "/tools/gen.py") && file_ok(dir + "/CMakeLists.txt")) {
+        out.tools_root = dir;
+    } else if (file_ok(dir + "/../share/echo-recomp/tools/gen.py")) {
+        out.tools_root = dir + "/../share/echo-recomp";
+        out.is_appimage = true;
+    } else {
+        out.tools_root = ".";
+    }
+
+    if (out.is_appimage || access(out.tools_root.c_str(), W_OK) != 0) {
+        out.work_root = nier_data_dir();
+    } else {
+        out.work_root = out.tools_root;
+    }
+    return out;
 }
 
 std::string pick_directory_dialog() {
@@ -196,18 +222,25 @@ int run_shell_stream(const std::string& cmd, BuildState& st) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-void start_build_thread(BuildState& st, const std::string& root, const std::string& game_dir,
+void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::string& game_dir,
                         bool do_gen, bool do_jt, bool do_cmake) {
+    {
+        std::lock_guard lock(st.mu);
+        st.log.clear();
+    }
     st.running.store(true);
     st.cancel.store(false);
     st.finished_ok.store(false);
     st.failed.store(false);
     st.progress.store(0.05f);
 
-    std::thread([&st, root, game_dir, do_gen, do_jt, do_cmake]() {
-        std::string py = file_ok(root + "/.venv/bin/python") ? (root + "/.venv/bin/python") : "python3";
-        std::string gen_dir = root + "/generated";
-        std::string build_dir = root + "/build";
+    std::thread([&st, paths, game_dir, do_gen, do_jt, do_cmake]() {
+        const std::string& troot = paths.tools_root;
+        const std::string& wroot = paths.work_root;
+        std::string py = file_ok(troot + "/.venv/bin/python") ? (troot + "/.venv/bin/python") :
+                         file_ok(wroot + "/.venv/bin/python") ? (wroot + "/.venv/bin/python") : "python3";
+        std::string gen_dir = wroot + "/generated";
+        std::string build_dir = wroot + "/build";
         int total = (do_gen ? 2 : 0) + (do_jt ? 1 : 0) + (do_cmake ? 1 : 0);
         if (total == 0) total = 1;
         int done = 0;
@@ -222,16 +255,20 @@ void start_build_thread(BuildState& st, const std::string& root, const std::stri
         };
 
         try {
+            if (!file_ok(troot + "/tools/gen.py")) {
+                throw std::runtime_error("tools/gen.py not found at " + troot);
+            }
+
             if (do_gen) {
                 st.set_status("Reading game modules (subsdk0)...");
-                std::string c1 = "mkdir -p '" + gen_dir + "' && '" + py + "' '" + root + "/tools/gen.py' subsdk0 '" +
+                std::string c1 = "mkdir -p '" + gen_dir + "' && '" + py + "' '" + troot + "/tools/gen.py' subsdk0 '" +
                                  game_dir + "/exefs/subsdk0' 0x7100000000 '" + gen_dir + "' --simd c";
                 if (run_shell_stream(c1, st) != 0) throw std::runtime_error("Failed while reading subsdk0");
                 if (check_cancel()) goto out;
                 st.progress.store(static_cast<float>(++done) / total);
 
                 st.set_status("Reading game modules (main)...");
-                std::string c2 = "'" + py + "' '" + root + "/tools/gen.py' main '" + game_dir +
+                std::string c2 = "'" + py + "' '" + troot + "/tools/gen.py' main '" + game_dir +
                                  "/exefs/main' 0x7101000000 '" + gen_dir + "' --simd c";
                 if (run_shell_stream(c2, st) != 0) throw std::runtime_error("Failed while reading main");
                 if (check_cancel()) goto out;
@@ -240,7 +277,7 @@ void start_build_thread(BuildState& st, const std::string& root, const std::stri
 
             if (do_jt) {
                 st.set_status("Resolving jump tables...");
-                std::string c3 = "'" + py + "' '" + root + "/tools/fix_jumptables.py' --gen-dir '" + gen_dir +
+                std::string c3 = "'" + py + "' '" + troot + "/tools/fix_jumptables.py' --gen-dir '" + gen_dir +
                                  "' --nso '" + game_dir + "/exefs/main'";
                 if (run_shell_stream(c3, st) != 0) throw std::runtime_error("Failed while resolving jump tables");
                 if (check_cancel()) goto out;
@@ -249,9 +286,21 @@ void start_build_thread(BuildState& st, const std::string& root, const std::stri
 
             if (do_cmake) {
                 st.set_status("Compiling game library (this may take a few minutes)...");
-                std::string c4 = "cmake -S '" + root + "' -B '" + build_dir +
-                                 "' -DCMAKE_BUILD_TYPE=Release && cmake --build '" + build_dir +
-                                 "' --target echo_game -j$(nproc)";
+                std::string c4;
+                if (!paths.is_appimage && file_ok(troot + "/CMakeLists.txt") && access(troot.c_str(), W_OK) == 0) {
+                    c4 = "cmake -S '" + troot + "' -B '" + build_dir +
+                         "' -DCMAKE_BUILD_TYPE=Release && cmake --build '" + build_dir +
+                         "' --target echo_game -j$(nproc)";
+                } else {
+                    std::string out_so = nier_data_dir() + "/libecho_game.so";
+                    std::string inc_dir = troot + "/runtime/src";
+                    std::string entry_c = troot + "/tools/gamelib_entry.c";
+                    c4 = "mkdir -p '" + nier_data_dir() + "' && CC=$(command -v clang || command -v gcc) && "
+                         "\"$CC\" -O2 -shared -fPIC -Wl,--allow-shlib-undefined "
+                         "-Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                         "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+                         "-I'" + inc_dir + "' '" + gen_dir + "'/*.c '" + entry_c + "' -o '" + out_so + "'";
+                }
                 if (run_shell_stream(c4, st) != 0) throw std::runtime_error("Failed while compiling the game library");
                 if (check_cancel()) goto out;
                 st.progress.store(static_cast<float>(++done) / total);
@@ -591,11 +640,11 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     init.DescriptorPoolSize = 8;
     ImGui_ImplVulkan_Init(&init);
 
-    std::string root = repo_root_guess();
+    LauncherPaths paths = detect_paths();
     char game_buf[1024];
     snprintf(game_buf, sizeof(game_buf), "%s", (initial_game_dir && initial_game_dir[0]) ? initial_game_dir : "../game");
 
-    bool has_gen = dir_ok(root + "/generated") && file_ok(root + "/generated/main_table.c");
+    bool has_gen = dir_ok(paths.work_root + "/generated") && file_ok(paths.work_root + "/generated/main_table.c");
     bool do_gen = !has_gen;
     bool do_jt = !has_gen;
     bool do_cmake = true;
@@ -677,7 +726,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::SetWindowFontScale(1.85f);
             ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "echo-recomp");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance  ·  v0.1.0");
+            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance  |  v0.1.0");
             ImGui::Dummy(ImVec2(0, 28.0f * scale));
 
             if (menu_item_button("PLAY", true, ready && !busy, btn_w, btn_h)) {
@@ -730,7 +779,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::PushTextWrapPos(cw - 48.0f);
             ImGui::TextColored(ImVec4(0.72f, 0.77f, 0.86f, 1.0f),
                                "Choose the folder that contains your game's exefs and romfs folders. "
-                               "This builds the game on your PC — it takes a few minutes and you only do it once.");
+                               "This builds the game on your PC - it takes a few minutes and you only do it once.");
             ImGui::PopTextWrapPos();
             ImGui::Spacing();
 
@@ -771,9 +820,10 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.74f, 0.30f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.76f, 0.54f, 0.16f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.07f, 0.05f, 1.0f));
+            if (state.failed.load(std::memory_order_relaxed)) show_details = true;
             if (ImGui::Button(build_label, ImVec2(170.0f * scale, 40.0f * scale))) {
                 show_details = false;
-                start_build_thread(state, root, game_buf, do_gen, do_jt, do_cmake);
+                start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake);
             }
             ImGui::PopStyleColor(4);
             ImGui::EndDisabled();

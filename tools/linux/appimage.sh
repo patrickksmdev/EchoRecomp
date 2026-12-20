@@ -28,10 +28,13 @@ install -m 755 "$ROOT/tools/linux/AppRun" "$APPDIR/AppRun"
 install -m 644 "$ROOT/tools/linux/echo-recomp.desktop" "$APPDIR/echo-recomp.desktop"
 install -m 644 "$ROOT/tools/linux/echo-recomp.svg" "$APPDIR/echo-recomp.svg"
 
-# Ship the generator scripts (no game files or generated C sources)
+# Ship the generator scripts and minimal headers (no game files or generated C sources)
 cp -a "$ROOT/tools" "$APPDIR/usr/share/echo-recomp/tools"
 rm -rf "$APPDIR/usr/share/echo-recomp/tools/__pycache__" \
        "$APPDIR/usr/share/echo-recomp/tools/linux"
+mkdir -p "$APPDIR/usr/share/echo-recomp/runtime/src"
+cp -a "$ROOT/runtime/src/cpu.h" "$ROOT/runtime/src/simd.h" "$ROOT/runtime/src/gamelib.h" \
+      "$APPDIR/usr/share/echo-recomp/runtime/src/"
 cp -a "$ROOT/CMakeLists.txt" "$APPDIR/usr/share/echo-recomp/CMakeLists.txt"
 
 # Copy non-system shared libraries needed by echo_recomp (SDL2, FFmpeg, etc.).
@@ -70,7 +73,7 @@ fi
 
 if [ -n "$APPIMAGETOOL" ]; then
     echo "==> Building $OUT_APPIMAGE"
-    ARCH="$ARCH" "$APPIMAGETOOL" "$APPDIR" "$OUT_APPIMAGE"
+    APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$APPIMAGETOOL" "$APPDIR" "$OUT_APPIMAGE"
     ls -lh "$OUT_APPIMAGE"
 else
     echo ""
