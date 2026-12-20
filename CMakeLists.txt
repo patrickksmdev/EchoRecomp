@@ -16,19 +16,30 @@ add_subdirectory(runtime/recompiler)
 
 file(GLOB GENERATED_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/generated/*.c")
 
-add_library(echo_game OBJECT ${GENERATED_SOURCES})
-target_include_directories(echo_game PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
-)
-target_compile_options(echo_game PRIVATE
-    -O2
-    -Wno-unused-variable
-    -Wno-unused-label
-    -Wno-parentheses
-    -Wno-shift-count-overflow
-    -Wno-unused-function
-    -Wno-unused-but-set-variable
-)
+if(GENERATED_SOURCES)
+    add_library(echo_game SHARED
+        ${GENERATED_SOURCES}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/gamelib_entry.c"
+    )
+    target_include_directories(echo_game PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
+    )
+    target_compile_options(echo_game PRIVATE
+        -O2
+        -fPIC
+        -Wno-unused-variable
+        -Wno-unused-label
+        -Wno-parentheses
+        -Wno-shift-count-overflow
+        -Wno-unused-function
+        -Wno-unused-but-set-variable
+    )
+    set_target_properties(echo_game PROPERTIES
+        OUTPUT_NAME "echo_game"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+    )
+    target_link_options(echo_game PRIVATE -Wl,--allow-shlib-undefined)
+endif()
 
 file(GLOB NVN_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/nnsdk/nvn/*.cpp"
@@ -49,6 +60,8 @@ add_executable(echo_recomp
     runtime/src/main.c
     runtime/src/loader.c
     runtime/src/dispatch.c
+    runtime/src/gamelib.c
+    runtime/src/launcher.cpp
     runtime/src/hle_libc.c
     runtime/src/hle_nn_os.c
     runtime/src/hle_nn_fs.c
@@ -59,8 +72,8 @@ add_executable(echo_recomp
     runtime/src/nnsdk_compat.cpp
     ${IMGUI_SOURCES}
     ${NVN_SOURCES}
-    $<TARGET_OBJECTS:echo_game>
 )
+set_target_properties(echo_recomp PROPERTIES ENABLE_EXPORTS TRUE)
 target_include_directories(echo_recomp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
     ${IMGUI_DIR}

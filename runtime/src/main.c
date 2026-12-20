@@ -4,6 +4,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "rt.h"
+#include "gamelib.h"
+#include "launcher.h"
 
 extern _Thread_local Cpu *g_tls_cpu;
 
@@ -24,14 +26,6 @@ static void crash_handler(int sig, siginfo_t *si, void *uc) {
     _exit(128 + sig);
 }
 
-extern const uint64_t subsdk0_fn_addrs[];
-extern const GuestFn subsdk0_fn_ptrs[];
-extern const uint64_t subsdk0_fn_count;
-
-extern const uint64_t main_fn_addrs[];
-extern const GuestFn main_fn_ptrs[];
-extern const uint64_t main_fn_count;
-
 static void call_guest(Cpu *c, uint64_t addr) {
     c->pc = addr;
     rt_dispatch(c);
@@ -42,7 +36,17 @@ char **g_launch_argv = NULL;
 
 int main(int argc, char **argv) {
     g_launch_argv = argv;
-    const char *game_dir = (argc > 1) ? argv[1] : "../game";
+    bool force_launcher = false;
+    const char *arg_game_dir = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--launcher")) {
+            force_launcher = true;
+        } else if (!arg_game_dir) {
+            arg_game_dir = argv[i];
+        }
+    }
+    static char selected_game_dir[1024];
+    const char *game_dir = arg_game_dir ? arg_game_dir : "../game";
     g_game_dir = game_dir;
     char exefs[1024];
     snprintf(exefs, sizeof exefs, "%s/exefs", game_dir);
@@ -82,13 +86,38 @@ int main(int argc, char **argv) {
     }
 
     LOG("[echo-recomp] starting with game_dir=%s\n", game_dir);
+
+    const char *sdl_vd = getenv("SDL_VIDEODRIVER");
+    bool is_headless = (sdl_vd && !strcmp(sdl_vd, "dummy")) ||
+                       (getenv("ECHO_AUTO_INPUT") && getenv("ECHO_AUTO_INPUT")[0] == '1') ||
+                       (getenv("ECHO_NO_LAUNCHER") && getenv("ECHO_NO_LAUNCHER")[0] == '1');
+
+    if (force_launcher || (!gamelib_present(game_dir) && !is_headless)) {
+        const char *reason = gamelib_present(game_dir)
+                                 ? "Launcher opened with --launcher."
+                                 : "libecho_game.so not found. Build it from your extracted game files to play.";
+        if (!echo_run_launcher(game_dir, reason, selected_game_dir, sizeof selected_game_dir)) {
+            LOG("[echo-recomp] launcher closed without starting game\n");
+            return 0;
+        }
+        game_dir = selected_game_dir;
+        g_game_dir = game_dir;
+        snprintf(exefs, sizeof exefs, "%s/exefs", game_dir);
+    }
+
+    char lib_why[512] = {0};
+    if (!gamelib_load(game_dir, lib_why, sizeof lib_why)) {
+        FATAL("cannot load game library: %s\n", lib_why);
+    }
+    const EchoGameLibTables *gt = gamelib_tables();
+
     plat_reserve_guest();
     plat_commit(TLS_BASE, TLS_SIZE);
     plat_commit(HLE_HEAP, HLE_HEAP_SIZE);
     plat_commit(GUEST_STACK_BASE, 0x1000000); // 16 MB initial stack
 
-    dispatch_add_table(subsdk0_fn_addrs, subsdk0_fn_ptrs, subsdk0_fn_count);
-    dispatch_add_table(main_fn_addrs, main_fn_ptrs, main_fn_count);
+    dispatch_add_table(gt->subsdk0_addrs, gt->subsdk0_fns, *gt->subsdk0_count);
+    dispatch_add_table(gt->main_addrs, gt->main_fns, *gt->main_count);
     dispatch_init();
 
     loader_load(exefs);

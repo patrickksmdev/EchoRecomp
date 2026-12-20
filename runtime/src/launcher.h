@@ -1,0 +1,20 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Show the pre-boot Dear ImGui Launcher & Compiler window (SDL2 + Vulkan).
+ * Allows selecting the extracted game folder, building libecho_game.so via
+ * tools/gen.py + tools/fix_jumptables.py + CMake, and launching the game.
+ * Returns true if the user chose Play (selected path written into out_game_dir),
+ * or false if the user quit. */
+bool echo_run_launcher(const char *initial_game_dir, const char *reason,
+                       char *out_game_dir, size_t out_size);
+
+#ifdef __cplusplus
+}
+#endif

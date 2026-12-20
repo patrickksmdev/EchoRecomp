@@ -31,9 +31,20 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 - Dear ImGui (placed in `third_party/imgui` with `backends/imgui_impl_sdl2.cpp` and `backends/imgui_impl_vulkan.cpp`; cloned automatically by `tools/builder_gui.py`)
 - Optional: `tkinter` (`python3-tk` / `tk`) for the graphical Compiler GUI
 
+## Architecture (`gamelib` + Pre-Boot Launcher)
+
+Inspired by **LASRecomp**, the recompiled game code is compiled into a separate shared library (`libecho_game.so`) loaded dynamically via `dlopen` (`runtime/src/gamelib.c`). The host runtime executable (`echo_recomp`, ~5.6 MB) contains **zero game code**.
+
+When `libecho_game.so` is missing (or when launching with `--launcher`), `echo_recomp` opens a built-in **Dear ImGui Launcher & Compiler** (SDL2 + Vulkan) where you can select your extracted game folder, generate `generated/` C sources, resolve jump tables, build `libecho_game.so`, and press **PLAY**.
+
 ## Building
 
-### Option A: Compiler GUI (Recommended)
+### Option A: Built-in ImGui Launcher (when `echo_recomp` is already built)
+```bash
+./build/echo_recomp --launcher
+```
+
+### Option B: Compiler GUI (Tkinter)
 ```bash
 python3 tools/builder_gui.py
 ```
