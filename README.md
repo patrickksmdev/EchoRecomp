@@ -8,7 +8,7 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 >
 > **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
 
-## Current Status (`v0.1.0`)
+## Current Status (`v0.2.1`)
 
 - **Playable through the tutorial and early exploration** on Linux x86-64 (Wayland / X11 + Vulkan).
 - **Audio:** Full 5.1 → stereo SDL2 audio output (`nn::audio::AudioOut`).
@@ -19,7 +19,6 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 - **Language restart:** `nn::oe::ExecuteProgram` restarts cleanly when changing language in-game.
 
 ### Known Issues
-- Pink triangle artifact on the lower-right quadrant of the moon (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
 - 160 / 5,937 indirect jump table sites remain unresolved (`tools/fix_jumptables.py` resolved 97.3%).
 - Internal 3D render resolution is still controlled by UE5 Switch (`1920x1080` Docked / `1280x720` Handheld with dynamic resolution), upscaled to the window/swapchain resolution via FSR 1.
 
@@ -102,7 +101,7 @@ Persistent data (game library, saves, mods, shader caches, and settings) is stor
 | `Esc` | Close the settings overlay |
 
 ### Overlay Tabs (`F1`)
-- **Video:** Borderless fullscreen, Window Resolution (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`), FPS counter, **Unlock 60 FPS (interval 1)**, and Console Mode (`Docked` / `Handheld`, applies on restart).
+- **Video:** Borderless fullscreen, Window Resolution (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`), FPS counter, **Unlock 60 FPS**, and Console Mode (`Docked` / `Handheld`, applies on restart).
 - **Audio:** Master volume slider and mute toggle.
 - **Fixes:** Live toggles for the Character/Esper FragDepth bias fix (`sin_bias_fragdepth`) and Fire Explicit LOD 0.0 fix (`sin_fix_fuego_lod`).
 - **Mods:** View, enable/disable, and reload LayeredFS mods from `$NIER_DATA/mods/` (default: `~/.local/share/echo-recomp/mods/`).

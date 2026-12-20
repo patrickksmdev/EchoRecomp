@@ -4,6 +4,7 @@
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
+#include <dirent.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -294,27 +296,137 @@ int run_shell_stream(const std::string& cmd, BuildState& st) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+void fnv1a_update_bytes(uint64_t& h, const void* data, size_t len) {
+    const unsigned char* p = static_cast<const unsigned char*>(data);
+    for (size_t i = 0; i < len; ++i) {
+        h ^= p[i];
+        h *= 1099511628211ULL;
+    }
+}
+
+bool fnv1a_update_file(uint64_t& h, const std::string& path, const std::string& tag) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    fnv1a_update_bytes(h, tag.data(), tag.size());
+    char buf[8192];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        fnv1a_update_bytes(h, buf, n);
+    }
+    fclose(f);
+    return true;
+}
+
+struct BuildStamp {
+    unsigned int abi = 0;
+    std::string gen;    // tools/gen.py + tools/fix_jumptables.py
+    std::string hdr;    // runtime/src/{cpu,simd,simd_fp}.h
+    std::string entry;  // tools/gamelib_entry.c + runtime/src/gamelib.h
+};
+
+BuildStamp compute_build_stamp(const LauncherPaths& paths) {
+    BuildStamp st;
+    st.abi = static_cast<unsigned int>(ECHO_GAMELIB_ABI);
+    const std::string& troot = paths.tools_root;
+
+    auto hash_hex = [](uint64_t h) {
+        char hex[32];
+        snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(h));
+        return std::string(hex);
+    };
+
+    uint64_t h_gen = 14695981039346656037ULL;
+    fnv1a_update_file(h_gen, troot + "/tools/gen.py", "tools/gen.py");
+    fnv1a_update_file(h_gen, troot + "/tools/fix_jumptables.py", "tools/fix_jumptables.py");
+    st.gen = hash_hex(h_gen);
+
+    uint64_t h_hdr = 14695981039346656037ULL;
+    fnv1a_update_file(h_hdr, troot + "/runtime/src/cpu.h", "runtime/src/cpu.h");
+    fnv1a_update_file(h_hdr, troot + "/runtime/src/simd.h", "runtime/src/simd.h");
+    fnv1a_update_file(h_hdr, troot + "/runtime/src/simd_fp.h", "runtime/src/simd_fp.h");
+    st.hdr = hash_hex(h_hdr);
+
+    uint64_t h_entry = 14695981039346656037ULL;
+    fnv1a_update_file(h_entry, troot + "/tools/gamelib_entry.c", "tools/gamelib_entry.c");
+    fnv1a_update_file(h_entry, troot + "/runtime/src/gamelib.h", "runtime/src/gamelib.h");
+    st.entry = hash_hex(h_entry);
+
+    return st;
+}
+
+bool is_local_dev_gamelib(const char* game_dir) {
+    LauncherPaths paths = detect_paths();
+    if (paths.is_appimage) return false;
+
+    char found[1280];
+    if (!gamelib_find(game_dir, found, sizeof(found))) return false;
+
+    char exe[1024];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n <= 0) return false;
+    exe[n] = '\0';
+    std::string exe_dir(exe);
+    auto slash = exe_dir.rfind('/');
+    if (slash == std::string::npos) return false;
+    exe_dir = exe_dir.substr(0, slash);
+
+    std::string local_lib = exe_dir + "/" + ECHO_GAMELIB_NAME;
+    return local_lib == found;
+}
+
 std::string gamelib_stamp_path() {
     return nier_data_dir() + "/libecho_game.abi";
 }
 
-bool gamelib_stamp_matches() {
+bool read_gamelib_stamp(BuildStamp& out) {
     std::string p = gamelib_stamp_path();
     FILE* f = fopen(p.c_str(), "rb");
     if (!f) return false;
-    unsigned int abi = 0;
-    bool ok = (fscanf(f, "%u", &abi) == 1 && abi == (unsigned int)ECHO_GAMELIB_ABI);
+
+    out = BuildStamp{};
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+        if (sscanf(line, "abi=%u", &out.abi) == 1) continue;
+        if (strncmp(line, "gen=", 4) == 0) {
+            out.gen = line + 4;
+            continue;
+        }
+        if (strncmp(line, "hdr=", 4) == 0) {
+            out.hdr = line + 4;
+            continue;
+        }
+        if (strncmp(line, "entry=", 6) == 0) {
+            out.entry = line + 6;
+            continue;
+        }
+        // Legacy format: single line with just the ABI integer.
+        if (out.abi == 0) sscanf(line, "%u", &out.abi);
+    }
     fclose(f);
-    return ok;
+    return true;
 }
 
-void write_gamelib_stamp() {
+bool gamelib_stamp_matches(const LauncherPaths& paths) {
+    BuildStamp disk;
+    if (!read_gamelib_stamp(disk)) return false;
+    BuildStamp cur = compute_build_stamp(paths);
+    return disk.abi == cur.abi &&
+           !disk.gen.empty() && disk.gen == cur.gen &&
+           !disk.hdr.empty() && disk.hdr == cur.hdr &&
+           !disk.entry.empty() && disk.entry == cur.entry;
+}
+
+void write_gamelib_stamp(const LauncherPaths& paths) {
     std::string dir = nier_data_dir();
     mkdir(dir.c_str(), 0755);
     std::string p = gamelib_stamp_path();
+    BuildStamp cur = compute_build_stamp(paths);
     FILE* f = fopen(p.c_str(), "wb");
     if (f) {
-        fprintf(f, "%u\n", (unsigned int)ECHO_GAMELIB_ABI);
+        fprintf(f, "abi=%u\ngen=%s\nhdr=%s\nentry=%s\n",
+                cur.abi, cur.gen.c_str(), cur.hdr.c_str(), cur.entry.c_str());
         fclose(f);
     }
 }
@@ -330,8 +442,60 @@ void print_progress(float pct, const char* text) {
     fflush(stdout);
 }
 
+struct RebuildPlan {
+    bool do_gen = false;
+    bool do_jt = false;
+    bool clean_all_obj = false;
+    bool clean_entry_obj = false;
+    bool outdated = false;
+};
+
+RebuildPlan make_rebuild_plan(const LauncherPaths& paths, bool lib_exists) {
+    RebuildPlan plan;
+    bool has_gen = dir_ok(paths.work_root + "/generated") && file_ok(paths.work_root + "/generated/main_table.c");
+    if (!has_gen) {
+        plan.do_gen = true;
+        plan.do_jt = true;
+        plan.clean_all_obj = true;
+        plan.outdated = lib_exists;
+        return plan;
+    }
+    if (!lib_exists) {
+        return plan;
+    }
+
+    BuildStamp disk;
+    if (!read_gamelib_stamp(disk)) {
+        // Legacy or missing stamp: do a safe full rebuild once to record per-component hashes.
+        plan.do_gen = true;
+        plan.do_jt = true;
+        plan.clean_all_obj = true;
+        plan.outdated = true;
+        return plan;
+    }
+
+    BuildStamp cur = compute_build_stamp(paths);
+    bool abi_diff = disk.abi != cur.abi;
+    bool gen_diff = disk.gen.empty() || disk.gen != cur.gen;
+    bool hdr_diff = disk.hdr.empty() || disk.hdr != cur.hdr;
+    bool entry_diff = disk.entry.empty() || disk.entry != cur.entry;
+
+    if (abi_diff || gen_diff) {
+        plan.do_gen = true;
+        plan.do_jt = true;
+    }
+    if (abi_diff || hdr_diff) {
+        plan.clean_all_obj = true;
+    } else if (entry_diff) {
+        plan.clean_entry_obj = true;
+    }
+    plan.outdated = abi_diff || gen_diff || hdr_diff || entry_diff;
+    return plan;
+}
+
 bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::string& game_dir,
-                    bool do_gen, bool do_jt, bool do_cmake, bool emit_progress) {
+                    bool do_gen, bool do_jt, bool do_cmake, bool clean_all_obj, bool clean_entry_obj,
+                    bool emit_progress) {
     {
         std::lock_guard lock(st.mu);
         st.log.clear();
@@ -380,17 +544,22 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
             remove_gamelib_stamp();
         }
 
+        bool use_staging = do_gen && dir_ok(gen_dir) && file_ok(gen_dir + "/main_table.c");
+        std::string gen_target = use_staging ? (wroot + "/generated_tmp") : gen_dir;
+
         if (do_gen) {
+            std::string prep_dir = use_staging ? ("rm -rf '" + gen_target + "' && mkdir -p '" + gen_target + "'")
+                                               : ("mkdir -p '" + gen_target + "'");
             report_step("Reading game modules (subsdk0)...");
-            std::string c1 = "mkdir -p '" + gen_dir + "' && " + py_env + "'" + py + "' '" + troot + "/tools/gen.py' subsdk0 '" +
-                             game_dir + "/exefs/subsdk0' 0x7100000000 '" + gen_dir + "' --simd c";
+            std::string c1 = prep_dir + " && " + py_env + "'" + py + "' '" + troot + "/tools/gen.py' subsdk0 '" +
+                             game_dir + "/exefs/subsdk0' 0x7100000000 '" + gen_target + "' --simd c";
             if (run_shell_stream(c1, st) != 0) throw std::runtime_error("Failed while reading subsdk0");
             if (check_cancel()) goto out;
             st.progress.store(static_cast<float>(++done) / total);
 
             report_step("Reading game modules (main)...");
             std::string c2 = py_env + "'" + py + "' '" + troot + "/tools/gen.py' main '" + game_dir +
-                             "/exefs/main' 0x7101000000 '" + gen_dir + "' --simd c";
+                             "/exefs/main' 0x7101000000 '" + gen_target + "' --simd c";
             if (run_shell_stream(c2, st) != 0) throw std::runtime_error("Failed while reading main");
             if (check_cancel()) goto out;
             st.progress.store(static_cast<float>(++done) / total);
@@ -398,11 +567,37 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
 
         if (do_jt) {
             report_step("Resolving jump tables...");
-            std::string c3 = py_env + "'" + py + "' '" + troot + "/tools/fix_jumptables.py' --gen-dir '" + gen_dir +
+            std::string c3 = py_env + "'" + py + "' '" + troot + "/tools/fix_jumptables.py' --gen-dir '" + gen_target +
                              "' --nso '" + game_dir + "/exefs/main'";
             if (run_shell_stream(c3, st) != 0) throw std::runtime_error("Failed while resolving jump tables");
             if (check_cancel()) goto out;
             st.progress.store(static_cast<float>(++done) / total);
+        }
+
+        if (use_staging) {
+            report_step("Syncing changed generated files...");
+            std::string sync_cmd =
+                "changed=0; kept=0; removed=0; "
+                "for f in '" + gen_target + "'/*; do "
+                "  [ -f \"$f\" ] || continue; "
+                "  base=$(basename \"$f\"); dst='" + gen_dir + "'\"/$base\"; "
+                "  if [ -f \"$dst\" ] && cmp -s \"$f\" \"$dst\"; then "
+                "    kept=$((kept+1)); "
+                "  else "
+                "    mv -f \"$f\" \"$dst\"; changed=$((changed+1)); "
+                "  fi; "
+                "done; "
+                "for dst in '" + gen_dir + "'/*.c; do "
+                "  [ -f \"$dst\" ] || continue; "
+                "  base=$(basename \"$dst\"); "
+                "  if [ ! -e '" + gen_target + "'\"/$base\" ] && [ \"$base\" != \"\" ]; then "
+                "    rm -f \"$dst\"; rm -f '" + wroot + "/obj/'\"$base.o\"; removed=$((removed+1)); "
+                "  fi; "
+                "done; "
+                "rm -rf '" + gen_target + "'; "
+                "echo \"[sync] updated=$changed unchanged=$kept removed=$removed\"";
+            if (run_shell_stream(sync_cmd, st) != 0) throw std::runtime_error("Failed while syncing generated files");
+            if (check_cancel()) goto out;
         }
 
         if (do_cmake) {
@@ -417,7 +612,13 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
                 std::string obj_dir = wroot + "/obj";
                 std::string inc_dir = troot + "/runtime/src";
                 std::string entry_c = troot + "/tools/gamelib_entry.c";
-                c4 = "mkdir -p '" + nier_data_dir() + "' '" + obj_dir + "' && "
+                std::string clean_cmd;
+                if (clean_all_obj) {
+                    clean_cmd = "rm -rf '" + obj_dir + "' && ";
+                } else if (clean_entry_obj) {
+                    clean_cmd = "rm -f '" + obj_dir + "/gamelib_entry.c.o' && ";
+                }
+                c4 = clean_cmd + "mkdir -p '" + nier_data_dir() + "' '" + obj_dir + "' && "
                      "CC=$(command -v clang || command -v gcc) && "
                      "CFLAGS='-O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                      "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable -I" + inc_dir + "' && "
@@ -432,7 +633,7 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
             st.progress.store(static_cast<float>(++done) / total);
         }
 
-        write_gamelib_stamp();
+        write_gamelib_stamp(paths);
         st.progress.store(1.0f);
         st.finished_ok.store(true);
         st.append("\nAll done! You can click PLAY now.\n");
@@ -453,9 +654,9 @@ out:
 }
 
 void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::string& game_dir,
-                        bool do_gen, bool do_jt, bool do_cmake) {
-    std::thread([&st, paths, game_dir, do_gen, do_jt, do_cmake]() {
-        run_build_sync(st, paths, game_dir, do_gen, do_jt, do_cmake, false);
+                        bool do_gen, bool do_jt, bool do_cmake, bool clean_all_obj, bool clean_entry_obj) {
+    std::thread([&st, paths, game_dir, do_gen, do_jt, do_cmake, clean_all_obj, clean_entry_obj]() {
+        run_build_sync(st, paths, game_dir, do_gen, do_jt, do_cmake, clean_all_obj, clean_entry_obj, false);
     }).detach();
 }
 
@@ -785,13 +986,17 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     char data_buf[1024];
     snprintf(data_buf, sizeof(data_buf), "%s", nier_data_dir().c_str());
 
-    bool has_gen = dir_ok(paths.work_root + "/generated") && file_ok(paths.work_root + "/generated/main_table.c");
-    bool do_gen = !has_gen;
-    bool do_jt = !has_gen;
+    bool initial_lib_present = gamelib_present(game_buf);
+    bool is_local_dev = is_local_dev_gamelib(game_buf);
+    RebuildPlan plan = is_local_dev ? RebuildPlan{} : make_rebuild_plan(paths, initial_lib_present);
+    bool initial_lib_outdated = initial_lib_present && !is_local_dev && plan.outdated;
+    bool do_gen = is_local_dev ? !(dir_ok(paths.work_root + "/generated") && file_ok(paths.work_root + "/generated/main_table.c"))
+                               : plan.do_gen;
+    bool do_jt = is_local_dev ? do_gen : plan.do_jt;
     bool do_cmake = true;
     bool show_details = false;
 
-    Page page = gamelib_present(game_buf) ? Page::MAIN : Page::SETUP;
+    Page page = initial_lib_present ? Page::MAIN : Page::SETUP;
     BuildState state;
     if (reason && reason[0]) state.append(std::string(reason) + "\n");
 
@@ -851,6 +1056,8 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
         bool lib_ok = gamelib_find(game_buf, lib_path, sizeof(lib_path));
         bool ready = game_ok && lib_ok;
         bool busy = state.running.load(std::memory_order_acquire);
+        bool lib_outdated = lib_ok && !busy && !is_local_dev_gamelib(game_buf) &&
+                            !state.finished_ok.load(std::memory_order_acquire) && initial_lib_outdated;
 
         if (page == Page::MAIN) {
             // Left-aligned vertical start screen menu (LASRecomp layout)
@@ -867,7 +1074,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::SetWindowFontScale(1.85f);
             ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "echo-recomp");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.2.0");
+            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.2.1");
             ImGui::Dummy(ImVec2(0, 28.0f * scale));
 
             if (menu_item_button("PLAY", true, ready && !busy, btn_w, btn_h)) {
@@ -876,6 +1083,11 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             if (!ready) {
                 ImGui::PushTextWrapPos(btn_w);
                 ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.42f, 1.0f), "Set up your game files to play.");
+                ImGui::PopTextWrapPos();
+            } else if (lib_outdated) {
+                ImGui::PushTextWrapPos(btn_w + 40.0f);
+                ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.42f, 1.0f),
+                                   "New version detected. Rebuild in GAME FILES to update, or click PLAY to launch the current build.");
                 ImGui::PopTextWrapPos();
             }
             ImGui::Dummy(ImVec2(0, 6.0f * scale));
@@ -970,6 +1182,10 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
                                                        : ImVec4(0.84f, 0.88f, 0.94f, 1.0f),
                                    "%s", state.get_status().c_str());
                 ImGui::Spacing();
+            } else if (ready && lib_outdated) {
+                ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.42f, 1.0f),
+                                   "Your game library was built with a different version. Click Rebuild Game to update, or PLAY NOW to launch as-is.");
+                ImGui::Spacing();
             } else if (ready) {
                 ImGui::TextColored(ImVec4(0.32f, 0.85f, 0.56f, 1.0f),
                                    "Your game is already compiled and ready to play.");
@@ -989,7 +1205,8 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
                 save_game_dir(game_buf);
                 if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
                 show_details = false;
-                start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake);
+                start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake,
+                                   plan.clean_all_obj, plan.clean_entry_obj);
             }
             ImGui::PopStyleColor(4);
             ImGui::EndDisabled();
@@ -1158,6 +1375,18 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     return play;
 }
 
+extern "C" bool echo_gamelib_needs_update(const char* game_dir, char* out_reason, size_t out_size) {
+    if (!gamelib_present(game_dir)) return false;
+    if (is_local_dev_gamelib(game_dir)) return false;
+    LauncherPaths paths = detect_paths();
+    if (gamelib_stamp_matches(paths)) return false;
+    if (out_reason && out_size > 0) {
+        snprintf(out_reason, out_size,
+                 "Game library was built with an older version. Rebuild in GAME FILES to update, or click PLAY to launch the existing build.");
+    }
+    return true;
+}
+
 extern "C" int echo_prepare_headless(const char* game_dir_c) {
     std::string game_dir = game_dir_c ? game_dir_c : "";
     std::string msg;
@@ -1167,20 +1396,22 @@ extern "C" int echo_prepare_headless(const char* game_dir_c) {
         return 1;
     }
 
-    if (gamelib_present(game_dir.c_str()) && gamelib_stamp_matches()) {
+    LauncherPaths paths = detect_paths();
+    if (gamelib_present(game_dir.c_str()) && gamelib_stamp_matches(paths)) {
         save_game_dir(game_dir);
         print_progress(1.0f, "Already built");
         return 0;
     }
 
-    LauncherPaths paths = detect_paths();
-    bool has_gen = dir_ok(paths.work_root + "/generated") && file_ok(paths.work_root + "/generated/main_table.c");
-    bool do_gen = !has_gen;
-    bool do_jt = !has_gen;
+    bool lib_present = gamelib_present(game_dir.c_str());
+    RebuildPlan plan = make_rebuild_plan(paths, lib_present);
+    bool do_gen = plan.do_gen;
+    bool do_jt = plan.do_jt;
     bool do_cmake = true;
 
     BuildState state;
-    if (!run_build_sync(state, paths, game_dir, do_gen, do_jt, do_cmake, true)) {
+    if (!run_build_sync(state, paths, game_dir, do_gen, do_jt, do_cmake,
+                        plan.clean_all_obj, plan.clean_entry_obj, true)) {
         fprintf(stderr, "%s\n", state.get_status().c_str());
         fflush(stderr);
         return 1;

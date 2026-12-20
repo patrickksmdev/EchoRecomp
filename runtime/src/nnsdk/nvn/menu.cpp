@@ -42,7 +42,7 @@ std::atomic<bool> g_settings_loaded{false};
 std::atomic<float> g_volume{1.0f};
 std::atomic<bool> g_mute{false};
 std::atomic<int> g_op_mode{1};  // 1 = Docked, 0 = Handheld
-std::atomic<bool> g_fullscreen{false};
+std::atomic<bool> g_fullscreen{true};
 std::atomic<int> g_win_width{1280};
 std::atomic<int> g_win_height{720};
 
@@ -410,7 +410,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             }
 
             bool unlock_60fps = flag_exists("60fps");
-            if (ImGui::Checkbox("Unlock 60 FPS (interval 1)", &unlock_60fps)) {
+            if (ImGui::Checkbox("Unlock 60 FPS", &unlock_60fps)) {
                 set_flag_file("60fps", unlock_60fps);
             }
             ImGui::TextDisabled("Live toggle. Forces NVN present interval 1 (experimental).");

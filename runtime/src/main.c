@@ -171,12 +171,17 @@ int main(int argc, char **argv) {
     snprintf(main_nso_check, sizeof main_nso_check, "%s/main", exefs);
     bool game_files_ok = (access(main_nso_check, R_OK) == 0);
 
-    if (force_launcher || ((!gamelib_present(game_dir) || !game_files_ok) && !is_headless)) {
+    char update_reason[256] = {0};
+    bool lib_needs_update = echo_gamelib_needs_update(game_dir, update_reason, sizeof update_reason);
+
+    if (force_launcher || ((!gamelib_present(game_dir) || !game_files_ok || lib_needs_update) && !is_headless)) {
         const char *reason = force_launcher
                                  ? "Launcher opened with --launcher."
                                  : !gamelib_present(game_dir)
                                        ? "libecho_game.so not found. Build it from your extracted game files to play."
-                                       : "Game folder not found. Please select your extracted game files.";
+                                       : !game_files_ok
+                                             ? "Game folder not found. Please select your extracted game files."
+                                             : update_reason;
         if (!echo_run_launcher(game_dir, reason, selected_game_dir, sizeof selected_game_dir)) {
             LOG("[echo-recomp] launcher closed without starting game\n");
             return 0;

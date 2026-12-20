@@ -15,6 +15,12 @@ extern "C" {
 bool echo_run_launcher(const char *initial_game_dir, const char *reason,
                        char *out_game_dir, size_t out_size);
 
+/* Returns true if the game library in $NIER_DATA was built with an older
+ * ABI or different generator/header build ID than the current binary/AppImage.
+ * Returns false when running a local dev build (<exe_dir>/libecho_game.so) so
+ * local and AppImage builds stay independent. */
+bool echo_gamelib_needs_update(const char *game_dir, char *out_reason, size_t out_size);
+
 /* Windowless setup mode (--prepare) for launchers such as RecompLauncher.
  * Validates game_dir, builds libecho_game.so if missing or outdated, prints
  * "progress <0..1> <text>" lines to stdout, and prints "wrong-input game <reason>"
