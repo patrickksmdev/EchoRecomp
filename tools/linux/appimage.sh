@@ -27,6 +27,9 @@ install -m 755 "$EXE" "$APPDIR/usr/bin/echo_recomp"
 install -m 755 "$ROOT/tools/linux/AppRun" "$APPDIR/AppRun"
 install -m 644 "$ROOT/tools/linux/echo-recomp.desktop" "$APPDIR/echo-recomp.desktop"
 install -m 644 "$ROOT/tools/linux/echo-recomp.svg" "$APPDIR/echo-recomp.svg"
+if [ -f "$ROOT/recomplauncher.json" ]; then
+    install -m 644 "$ROOT/recomplauncher.json" "$APPDIR/recomplauncher.json"
+fi
 
 # Ship the generator scripts and minimal headers (no game files or generated C sources)
 cp -a "$ROOT/tools" "$APPDIR/usr/share/echo-recomp/tools"
