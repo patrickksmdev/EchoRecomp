@@ -2,34 +2,140 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "repo": "patrickksmdev/EchoRecomp",
-  "inputs": {
-    "game": {
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
       "label": "Final Fantasy Resonance v1.0.1 (extracted exefs and romfs folder)",
       "formats": [
         {
           "type": "folder"
         }
-      ]
+      ],
+      "check": {
+        "file": "exefs/main"
+      }
     }
-  },
+  ],
   "start": {
     "program": [
-      "echo_recomp",
-      "EchoRecomp-v0.1.1-x86_64.AppImage"
+      "EchoRecomp-v0.1.1-x86_64.AppImage",
+      "echo_recomp"
     ],
     "args": [
+      "--game",
       "{input:game}"
+    ],
+    "env": {
+      "NIER_DATA": "{data}"
+    }
+  },
+  "prepare": {
+    "program": [
+      "EchoRecomp-v0.1.1-x86_64.AppImage",
+      "echo_recomp"
+    ],
+    "args": [
+      "--prepare",
+      "--game",
+      "{input:game}"
+    ],
+    "env": {
+      "NIER_DATA": "{data}"
+    },
+    "label": "Build game library (libecho_game.so)",
+    "done": [
+      "{data}/libecho_game.so"
     ]
   },
+  "saves": [
+    "{data}/saves"
+  ],
+  "folders": {
+    "mods": [
+      {
+        "path": "{data}/mods"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
+    }
+  ],
   "config": [
     {
       "id": "main",
       "format": "ini",
       "file": [
         {
-          "path": "{local}/echo-recomp/echo_settings.ini"
+          "path": "{data}/echo_settings.ini"
         }
       ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Display Mode",
+      "group": "Video",
+      "help": "Choose between windowed mode and borderless fullscreen.",
+      "choices": [
+        { "label": "Windowed", "set": { "fullscreen": "0" } },
+        { "label": "Borderless Fullscreen", "set": { "fullscreen": "1" } }
+      ],
+      "defaults": { "fullscreen": "0" }
+    },
+    {
+      "id": "resolution",
+      "label": "Window Resolution",
+      "group": "Video",
+      "help": "Output window size (upscaled with FSR 1).",
+      "when": { "fullscreen": "0" },
+      "choices": [
+        { "label": "1280 x 720 (HD)", "set": { "window_width": "1280", "window_height": "720" } },
+        { "label": "1920 x 1080 (Full HD)", "set": { "window_width": "1920", "window_height": "1080" } },
+        { "label": "2560 x 1440 (2K QHD)", "set": { "window_width": "2560", "window_height": "1440" } },
+        { "label": "3840 x 2160 (4K UHD)", "set": { "window_width": "3840", "window_height": "2160" } }
+      ],
+      "defaults": { "window_width": "1280", "window_height": "720" }
+    },
+    {
+      "id": "operation_mode",
+      "label": "Console Mode",
+      "group": "Video",
+      "help": "Switch console profile reported to the game (applies on restart).",
+      "choices": [
+        { "label": "Docked", "set": { "operation_mode": "1" } },
+        { "label": "Handheld", "set": { "operation_mode": "0" } }
+      ],
+      "defaults": { "operation_mode": "1" }
+    },
+    {
+      "id": "volume",
+      "label": "Master Volume",
+      "group": "Audio",
+      "help": "Overall audio output volume.",
+      "slider": {
+        "key": "volume",
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "format": "%.3f"
+      },
+      "defaults": { "volume": "1.000" }
+    },
+    {
+      "id": "mute",
+      "label": "Mute Audio",
+      "group": "Audio",
+      "choices": [
+        { "label": "Off", "set": { "mute": "0" } },
+        { "label": "On", "set": { "mute": "1" } }
+      ],
+      "defaults": { "mute": "0" }
     }
   ]
 }
