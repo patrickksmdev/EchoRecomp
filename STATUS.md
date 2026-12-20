@@ -92,9 +92,15 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Adicionadas coerções bit-exatas de `VkBufferView` para texel buffers declarados como inteiros (`UNORM`/`SFLOAT` → `UINT`: `R8`, `R8G8`, `R8G8B8A8`, `R16`, `R16G16`, `R16G16B16A16`), eliminando os mismatches de `formato 9`, `37` e `76` em compute/vertex.
       - Log `[ind f...]` provou que a CPU sempre reescreve `[96, 0, ...]` na RAM entre frames, mas como os bytes da RAM continuavam idênticos ao frame anterior (o `OpAtomicIAdd` da GPU só altera o overlay), `overlay_unchanged()` mantinha o overlay velho vivo (`3072 → 18432 → 49152 → 70656`, 100% GPU). Adicionado `drop_overlays()` no `ImageBuffer` de `c2[0x120]` antes de `prepare_dispatch_overlays()` para `cs 4a8fd44bc135f16a`.
       - Validado em `/tmp/echo_wm_reset.log`: **`59.8 fps`**, `0` frames > 40 ms, GPU **`4.5 ms` (pior `5.0 ms`)**; terreno, estradas, vila, moinho, montanhas e personagem 100% fiéis ao Switch original.
+    - **Reinterpretação inteira para texturas amostradas (`sampled_view()`):** `runtime/src/nnsdk/nvn/executor.cpp`.
+      - Os 3 shaders de árvore (`392cef2e8844554a`, `88724aeb0c39631b`, `9c33168dd91cd326`) leem `fs_tex2_180` (`DBufferRenderMask` `BGRA8_UNORM` `0x9a`) via `OpImageFetch %u32x4`. `integer_bits_format()` só era aplicado em `storage_view()`, não em texturas amostradas.
+      - Adicionado `sampled_view()` em graphics e compute (ativado em `/tmp/echo_wm_inttex.log` para `0x3f`, `0x1`, `0x25` e `0x9a` → vista `R32UI` `0xb`).
+      - Ampliado o log `diag_miniatura` em `copy_texture()` para exibir níveis/regiões/flags e adicionado aviso caso `vkCmdBlitImage` seja chamado em formato comprimido.
+      - Isolado **`392cef2e8844554a`** como o **único** shader das árvores distantes com manchas (os impostors `18` índices × `163` instâncias). Testado bias em `gl_FragDepth` (`× 0.99999964` + `EQUAL → LEQUAL`) → causou piscamento em reverse-Z, revertido.
+      - Confirmado em `/tmp/echo_wm_copy2.log` que `CopyTexture` de `32x64 -> 128x256` (`0x44`, `0x48`, `0x4b`, mips `l0..l6 -> l2..l8`) usa `vkCmdCopyImage` válido (zero blits comprimidos).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Mapa do mundo — 2 bugs visuais menores restantes (comparado ao Switch original):**
-   - **Árvores distantes (colina topo esquerdo):** ainda apresentam manchas rosa/roxo/branco (árvores próximas estão perfeitas).
+   - **Árvores distantes (colina topo esquerdo):** isoladas ao pixel shader **`392cef2e8844554a`** (impostors). `fs_tex2_180` (`sampled_view()`), bias de `gl_FragDepth` e `CopyTexture` (`vkCmdCopyImage`) já verificados; falta checar o conteúdo bruto de `128x256`/`128x128` (`0x44`/`0x48`/`0x4b` mips 0–1) ou o cálculo/texturas restantes do shader (`fs_tex2_188`, `fs_tex2_190`).
    - **Espuma da costa:** está branca estourada com bloom excessivo em comparação ao azul claro/branco suave do original.
 2. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).

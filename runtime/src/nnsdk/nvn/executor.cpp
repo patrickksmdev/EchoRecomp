@@ -1380,6 +1380,9 @@ private:
     // SULD.D/SUST.D, los bits tal cual) y, si la textura no es entera, la vista va con el formato entero de su tamaño
     // de texel (ver integer_bits_format).
     VkImageView storage_view(Texture* t, const TextureViewDesc& v, uint32_t texture_type, bool integer_bits = false);
+    // Vista muestreada: si el shader la declara entera (Resource::is_integer) sobre una textura no entera, reinterpreta
+    // los bits al formato entero del mismo tamaño (integer_bits_format).
+    VkImageView sampled_view(Texture& t, const TextureViewDesc& v, bool integer_bits);
     VkDescriptorSet descriptor_set(VkDescriptorSetLayout layout);
     // Bindless del juego (handles en sus uniform buffers). resolve_handle: una palabra como la lee la GPU (textura en los
     // 20 bits de abajo, sampler arriba) tras la máscara y el sampler fijo del shader. bindless_set: el set 1 de los arrays
@@ -6760,10 +6763,14 @@ void Executor::copy_texture(const cmd::CopyTexture& c) {
     {  // DEPURACIÓN (miniatura de la partida)
         static int logged = 0;
         if (c.src && c.dst && NVN_FLAG("diag_miniatura") && nvn::first_times(logged, 400))
-            NVN_LOG("f%llu CopyTexture: %dx%d formato 0x%x flags 0x%x -> %dx%d formato 0x%x flags 0x%x zancada %d storage %p\n",
-                    static_cast<unsigned long long>(frame_), c.src->desc.width, c.src->desc.height, c.src->desc.format,
-                    c.src->desc.flags, c.dst->desc.width, c.dst->desc.height, c.dst->desc.format, c.dst->desc.flags,
-                    c.dst->desc.stride, static_cast<void*>(c.dst->storage));
+            NVN_LOG("f%llu CopyTexture: %dx%d(l%d) fmt 0x%x reg %d,%d %dx%d -> %dx%d(l%d) fmt 0x%x reg %d,%d %dx%d dst_up %d dst_gpu %d\n",
+                    static_cast<unsigned long long>(frame_), c.src->desc.width, c.src->desc.height,
+                    (c.src_view.flags & kViewLevels) ? c.src_view.base_level : 0, c.src->desc.format,
+                    c.src_region.x, c.src_region.y, c.src_region.width, c.src_region.height,
+                    c.dst->desc.width, c.dst->desc.height,
+                    (c.dst_view.flags & kViewLevels) ? c.dst_view.base_level : 0, c.dst->desc.format,
+                    c.dst_region.x, c.dst_region.y, c.dst_region.width, c.dst_region.height,
+                    int(c.dst->uploaded), int(c.dst->gpu_written));
     }
     if (!c.src || !c.dst) return;
     end_render_pass();
@@ -6836,6 +6843,15 @@ void Executor::copy_texture(const cmd::CopyTexture& c) {
         note_gpu_work();
         vkCmdCopyImage(cmd_, c.src->image, VK_IMAGE_LAYOUT_GENERAL, c.dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &ic);
     } else {
+        const FormatInfo* sf = format_info(c.src->desc.format);
+        const FormatInfo* df = format_info(c.dst->desc.format);
+        if ((sf && sf->block > 1) || (df && df->block > 1)) {
+            static int logged = 0;
+            if (nvn::first_times(logged, 16))
+                NVN_LOG("AVISO CopyTexture blit comprimido: %dx%d fmt 0x%x reg %dx%d -> %dx%d fmt 0x%x reg %dx%d\n",
+                        c.src->desc.width, c.src->desc.height, c.src->desc.format, c.src_region.width, c.src_region.height,
+                        c.dst->desc.width, c.dst->desc.height, c.dst->desc.format, c.dst_region.width, c.dst_region.height);
+        }
         bool depth = c.src->aspect & VK_IMAGE_ASPECT_DEPTH_BIT;
         note_gpu_work();
         vkCmdBlitImage(cmd_, c.src->image, VK_IMAGE_LAYOUT_GENERAL, c.dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &b,
@@ -7926,6 +7942,24 @@ static int integer_bits_format(const Texture& t, const TextureViewDesc& v) {
         case 16: return 0x2f;  // RGBA32UI
         default: return -1;
     }
+}
+
+VkImageView Executor::sampled_view(Texture& t, const TextureViewDesc& v, bool integer_bits) {
+    TextureViewDesc tv = v;
+    if (integer_bits && !NVN_FLAG("sin_imagen_bits"))
+        if (const int fmt = integer_bits_format(t, tv); fmt >= 0) {
+            tv.flags |= kViewFormat;
+            tv.format = fmt;
+            tv.flags &= ~kViewSwizzle;
+            static std::set<std::pair<int, int>> logged;  // (formato de la textura, formato de la vista)
+            if (logged.size() < 16 && logged.insert({t.desc.format, fmt}).second)
+                NVN_LOG("textura entera sobre textura 0x%x (%dx%d, flags 0x%x): vista 0x%x, los bits tal cual\n",
+                        t.desc.format, t.desc.width, t.desc.height, t.desc.flags, fmt);
+            if (frame_ == trace_frame_)
+                NVN_LOG("F   textura entera: textura 0x%x %dx%d storage %p -> vista 0x%x (bits tal cual)\n", t.desc.format,
+                        t.desc.width, t.desc.height, static_cast<void*>(t.storage), fmt);
+        }
+    return view(t, tv, false);
 }
 
 VkImageView Executor::storage_view(Texture* t, const TextureViewDesc& v, uint32_t texture_type, bool integer_bits) {
@@ -9805,7 +9839,7 @@ void Executor::draw(const cmd::Draw& in) {
         if (t == &dummy_ && frame_ == trace_frame_)  // DEPURACIÓN
             NVN_LOG("F textura sin resolver: c%u[0x%x] (%s)\n", b.r->cbuf_index, b.r->cbuf_offset,
                     b.tex ? "sin imagen" : "no está en el pool");
-        VkImageView iv = t == b.tex ? view(*t, b.view, false) : dummy_view(b.r->texture_type);
+        VkImageView iv = t == b.tex ? sampled_view(*t, b.view, b.r->is_integer) : dummy_view(b.r->texture_type);
         images.push_back({sampler(b.smp), iv, VK_IMAGE_LAYOUT_GENERAL});
         if (dynamic) {
             contents.push_back(reinterpret_cast<uint64_t>(iv));
@@ -11901,7 +11935,7 @@ void Executor::dispatch(const cmd::Dispatch& v) {
         const bool image = b.r->kind == Resource::Image;
         Texture* t = b.tex && b.tex->image ? b.tex : &dummy_;
         VkImageView iv = image ? storage_view(b.tex, b.view, b.r->texture_type, b.r->is_integer)
-                               : t == b.tex ? view(*t, b.view, false) : dummy_view(b.r->texture_type);
+                               : t == b.tex ? sampled_view(*t, b.view, b.r->is_integer) : dummy_view(b.r->texture_type);
         if (!iv) continue;  // imagen sin vista posible, ni la de reserva: sin escribir
         images.push_back({image ? VK_NULL_HANDLE : sampler(b.smp), iv, VK_IMAGE_LAYOUT_GENERAL});
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
