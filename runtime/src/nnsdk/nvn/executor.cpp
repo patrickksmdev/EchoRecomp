@@ -6783,15 +6783,29 @@ void Executor::copy_texture(const cmd::CopyTexture& c) {
     // También en copias parciales o de un mip concreto (p. ej. streaming de mips BC en UE5), para que el resto de mips
     // no queden con basura de VRAM antes de marcar gpu_written = true.
     const bool had_texel_writes = apply_texel_writes(*c.dst);
+    const FormatInfo* dst_fmt = format_info(c.dst->desc.format);
+    const bool dst_compressed = dst_fmt && dst_fmt->block > 1;
+    const uint32_t dl = (c.dst_view.flags & kViewLevels) ? static_cast<uint32_t>(c.dst_view.base_level) : 0u;
+    const bool was_gpu_written = c.dst->gpu_written;
     const bool partial_dst = c.dst->desc.levels > 1 || c.dst_region.x != 0 || c.dst_region.y != 0 ||
                              c.dst_region.width < c.dst->desc.width || c.dst_region.height < c.dst->desc.height;
-    if (!c.dst->gpu_written && c.dst->storage &&
+    // En texturas comprimidas (BC3/BC5) multi-mip cuya primera CopyTexture empieza en dl > 0 (streaming en UE5:
+    // p. ej. 32x64 l0..l6 -> 128x256 l2..l8), la memoria CPU de los mips 0..dl-1 suele ser basura reciclada del pool:
+    // no se sube y se fija min_level = dl para muestrear solo los mips válidos copiados desde c.src (ahora con barrera).
+    const bool skip_bc_garbage = dst_compressed && !was_gpu_written && !had_texel_writes && dl > 0 &&
+                                 dl < static_cast<uint32_t>(c.dst->desc.levels);
+    if (!was_gpu_written && c.dst->storage && !skip_bc_garbage &&
         (had_texel_writes || (partial_dst && c.dst->aspect == VK_IMAGE_ASPECT_COLOR_BIT)))
         upload(*c.dst);
     upload(*c.src);
     // Barrier between vkCmdCopyBufferToImage (in upload) and vkCmdCopyImage/vkCmdBlitImage (TRANSFER_WRITE -> READ/WRITE).
     barrier();
     c.dst->gpu_written = true;
+    if (skip_bc_garbage) {
+        c.dst->min_level = c.dst->min_level_v1 = static_cast<int>(dl);
+    } else if (dst_compressed && was_gpu_written && static_cast<int>(dl) < c.dst->min_level) {
+        c.dst->min_level = c.dst->min_level_v1 = static_cast<int>(dl);
+    }
     note_texture_gpu_write(*c.dst, "CopyTexture");
     if (c.dst->desc.target == kTargetCube || c.dst->desc.target == kTargetCubeArray)
         note_cube_write(*c.dst, c.dst_view, "copia", c.src, 0, frame_);

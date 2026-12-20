@@ -101,10 +101,13 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
     - **Barreira `TRANSFER_WRITE → TRANSFER_READ|WRITE` antes de `CopyTexture` / `Downsample`:** `runtime/src/nnsdk/nvn/executor.cpp`.
       - `/tmp/echo_wm_src.log` confirmou que `c.src` (`32x64`, `64x64`) tinha blocos BC3/BC5 válidos na RAM; a causa raiz das manchas rosa/roxo/ciano/branco nas árvores distantes era falta de barreira entre `upload(*c.src)` (`vkCmdCopyBufferToImage`) e `vkCmdCopyImage` / `vkCmdBlitImage`, causando *data race* de GPU na AMD RDNA3.
       - Adicionado `barrier();` após `upload(*c.src);` em `copy_texture()` e `downsample()`. Validado por screenshot do usuário: todas as manchas coloridas nas árvores distantes sumiram (agora verdes limpas).
+    - **Fix final das árvores distantes e caverna (`skip_bc_garbage`):** `runtime/src/nnsdk/nvn/executor.cpp` (`copy_texture()`).
+      - Com a barreira `aa917aa` garantindo `c.src` válido sem *data race*, reaplicado o descarte de upload de `c.dst` **somente** para texturas comprimidas (`dst_fmt->block > 1`) multi-mip cuja primeira `CopyTexture` começa em `dl > 0`, fixando `min_level = min_level_v1 = dl` (e reduzindo se `dl` menor for copiado depois).
+      - Validado por screenshot (`media_1797788861553_f42822c3.jpg`): **todas as árvores** (próximas e pinheiros distantes), caverna, terreno, falésias, vila, moinho e personagem no mapa-múndi estão 100% limpos e fiéis ao Switch original!
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Mapa do mundo — detalhes visuais menores restantes (comparado ao Switch original):**
-   - **Árvores distantes:** manchas coloridas 100% resolvidas; agora parecem levemente transparentes (provavelmente `l0..l1` ainda com lixo de `upload(*c.dst)` ou dither/TAA). Com a barreira no lugar, testar `skip_bc_garbage` (`min_level = dl`) novamente é o próximo passo natural.
-   - **Espuma da costa:** está branca estourada com bloom excessivo em comparação ao azul claro/branco suave do original. (Nota: entrada da caverna também está com bloom vermelho/laranja forte.)
+1. **Glow/bloom HDR estourado (dois casos visuais restantes):**
+   - **Espuma da costa no mapa-múndi:** está branca estourada com bloom excessivo em comparação ao azul claro/branco suave do original.
+   - **Personagens e porta no Castelo de Grandshelt:** passaram a exibir brilho laranja/amarelo estourado (HDR/emissive) após o último teste — investigar se vem de `skip_bc_garbage` em alguma textura do castelo ou do mesmo bug de bloom/emissive da espuma e da caverna.
 2. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
 3. **Jump tables restantes (160/5.937):**
