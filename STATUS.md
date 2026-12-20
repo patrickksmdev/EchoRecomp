@@ -49,10 +49,15 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - **`movie::Decoder` (`runtime/src/hle_movie.c`):** 100% funcional via FFmpeg (`AV_CODEC_ID_VP9` + `sws_scale` NV12)! Corrigida a ordem real dos 17 slots da vtable de `subsdk0` (`0x7100523998`), adicionadas as chaves `nv12-*` em `MediaData`, `memcpy` no buffer do jogo com `defer_free_out_buf` (elimina crash UAF na transição `MV_Title -> MV_Opening`), e `thread_type = FF_THREAD_SLICE` (4 threads) para reduzir a latência dos primeiros frames.
    - **`nn::oe::GetProgramTotalActiveTime` (`runtime/src/hle_nn_os.c`):** implementado com `CLOCK_MONOTONIC` em nanossegundos — era o relógio de sincronização que travava os vídeos no frame #1 (tela roxa escura `RGB=(1, 0, 1)`).
    - **Ciclo de vida de `nn::os::ThreadType` + `MultiWait` (`runtime/src/hle_nn_os.c`):** corrigida a atualização do estado em `ThreadType + 0x40` (`1=Initialized`, `3=Started`, `4=Terminated`, `0=NotInitialized`), retorno imediato em `mw_wait_any_impl` quando `cnt == 0`, e *round-robin* no `WaitAny`. Sem o estado `3`, `~ManaSwitchDecoder()` pulava `SignalEvent(ev_stop)` e `WaitThread()`, deixando `ManaSwitchDecoderWatchThread` zumbis rodando no mesmo stack `sp` e corrompendo índices de buffer (travava a introdução após alguns segundos). Validado em headless por 120s (`pkt#3060`, saída limpa da thread, zero stalls/warns).
+   - **Barras pretas horizontais nos personagens em batalha (`2ae95e0`):** `runtime/src/nnsdk/nvn/program.cpp` e `executor.cpp`. Tanto o prepass (`58542865a67c52f9`) quanto o Base Pass (`b4f4b997dd5d15f5`) usam `DepthReplacing` (`gl_FragDepth` via `OpFDiv`), oscilando ±1 ULP nos dois sentidos entre passes na GPU desktop. Aplicado viés relativo `1.00000203f` (com clamp `min(..., 1.0f)`) em `gl_FragDepth` nos fragment shaders multi-RT (`>= 2` saídas `Output`, preservando prepasses) e `EQUAL -> GEQUAL` nos passes multi-RT sem escrita de profundidade (desligável via `sin_bias_fragdepth`). Validado com `spirv-val` (`vulkan1.1`) e confirmado in-game.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Jump tables restantes (160/5.937):**
+1. **Fogo quadriculado (`ec43bd071d361281` / `249b43816e8bc739`):**
+   - O shader pixeliza as UVs propositalmente (`floor(uv * c5[0].xy) + 0.5`); as fendas em labirinto vêm do `OpKill` do prepass `ec43bd071d361281` (multiplica 3 máscaras `BC4`: duas `512x512` e uma `16x16` CPU `id 1228`). Falta confirmar se é bug de deswizzle/upload ou comportamento do próprio shader.
+2. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
+   - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
+3. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
-2. **Limpeza de logs temporários:**
+4. **Limpeza de logs temporários:**
    - `generated/main_100.c`, `generated/main_1867.c`, e logs `[movie]` de `runtime/src/hle_movie.c` quando concluído.
 
 ## Comandos úteis
