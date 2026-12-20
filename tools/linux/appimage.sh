@@ -37,6 +37,22 @@ cp -a "$ROOT/runtime/src/cpu.h" "$ROOT/runtime/src/simd.h" "$ROOT/runtime/src/ga
       "$APPDIR/usr/share/echo-recomp/runtime/src/"
 cp -a "$ROOT/CMakeLists.txt" "$APPDIR/usr/share/echo-recomp/CMakeLists.txt"
 
+# Bundle required Python packages (unicorn, capstone, lz4) from .venv so users
+# don't need to install them manually when running the AppImage.
+SITE_PKGS="$(ls -d "$ROOT"/.venv/lib/python*/site-packages 2>/dev/null | head -n 1 || true)"
+if [ -n "$SITE_PKGS" ]; then
+    echo "==> Bundling Python packages (unicorn, capstone, lz4)"
+    mkdir -p "$APPDIR/usr/share/echo-recomp/pylibs"
+    for pkg in unicorn capstone lz4; do
+        if [ -d "$SITE_PKGS/$pkg" ]; then
+            cp -a "$SITE_PKGS/$pkg" "$APPDIR/usr/share/echo-recomp/pylibs/"
+        fi
+    done
+    find "$APPDIR/usr/share/echo-recomp/pylibs" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+else
+    echo "WARNING: .venv site-packages not found; AppImage users will need unicorn/capstone/lz4 installed."
+fi
+
 # Copy non-system shared libraries needed by echo_recomp (SDL2, FFmpeg, etc.).
 # Core system/graphics libs stay on the host for driver compatibility.
 skip_lib() {

@@ -239,6 +239,7 @@ void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::s
         const std::string& wroot = paths.work_root;
         std::string py = file_ok(troot + "/.venv/bin/python") ? (troot + "/.venv/bin/python") :
                          file_ok(wroot + "/.venv/bin/python") ? (wroot + "/.venv/bin/python") : "python3";
+        std::string py_env = dir_ok(troot + "/pylibs") ? ("PYTHONPATH='" + troot + "/pylibs' ") : "";
         std::string gen_dir = wroot + "/generated";
         std::string build_dir = wroot + "/build";
         int total = (do_gen ? 2 : 0) + (do_jt ? 1 : 0) + (do_cmake ? 1 : 0);
@@ -261,14 +262,14 @@ void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::s
 
             if (do_gen) {
                 st.set_status("Reading game modules (subsdk0)...");
-                std::string c1 = "mkdir -p '" + gen_dir + "' && '" + py + "' '" + troot + "/tools/gen.py' subsdk0 '" +
+                std::string c1 = "mkdir -p '" + gen_dir + "' && " + py_env + "'" + py + "' '" + troot + "/tools/gen.py' subsdk0 '" +
                                  game_dir + "/exefs/subsdk0' 0x7100000000 '" + gen_dir + "' --simd c";
                 if (run_shell_stream(c1, st) != 0) throw std::runtime_error("Failed while reading subsdk0");
                 if (check_cancel()) goto out;
                 st.progress.store(static_cast<float>(++done) / total);
 
                 st.set_status("Reading game modules (main)...");
-                std::string c2 = "'" + py + "' '" + troot + "/tools/gen.py' main '" + game_dir +
+                std::string c2 = py_env + "'" + py + "' '" + troot + "/tools/gen.py' main '" + game_dir +
                                  "/exefs/main' 0x7101000000 '" + gen_dir + "' --simd c";
                 if (run_shell_stream(c2, st) != 0) throw std::runtime_error("Failed while reading main");
                 if (check_cancel()) goto out;
@@ -277,7 +278,7 @@ void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::s
 
             if (do_jt) {
                 st.set_status("Resolving jump tables...");
-                std::string c3 = "'" + py + "' '" + troot + "/tools/fix_jumptables.py' --gen-dir '" + gen_dir +
+                std::string c3 = py_env + "'" + py + "' '" + troot + "/tools/fix_jumptables.py' --gen-dir '" + gen_dir +
                                  "' --nso '" + game_dir + "/exefs/main'";
                 if (run_shell_stream(c3, st) != 0) throw std::runtime_error("Failed while resolving jump tables");
                 if (check_cancel()) goto out;
