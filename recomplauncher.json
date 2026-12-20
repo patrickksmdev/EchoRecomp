@@ -15,7 +15,7 @@
   "start": {
     "program": [
       "echo_recomp",
-      "EchoRecomp-v0.1.0-x86_64.AppImage"
+      "EchoRecomp-v0.1.1-x86_64.AppImage"
     ],
     "args": [
       "{input:game}"

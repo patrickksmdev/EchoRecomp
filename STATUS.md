@@ -83,6 +83,7 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
     - **GitHub Actions de release automático (`.github/workflows/release.yml`):** dispara em tags `v*` e `workflow_dispatch` em `ubuntu-22.04`, instala dependências, roda `tools/setup.sh`, clona Dear ImGui, instala `unicorn`/`capstone`/`lz4` no `.venv`, compila `echo_recomp` (`Release`), empacota `EchoRecomp-<versão>-x86_64.AppImage`, faz upload como artifact e anexa automaticamente na GitHub Release.
     - **Aviso de uso de IA no `README.md`:** adicionada nota informando que partes do projeto foram desenvolvidas com auxílio de ferramentas de IA.
     - **Suporte ao RecompLauncher (`recomplauncher.json`):** criado manifesto seguindo a spec `elripalda/RecompLauncher` (`format: 1`, input `game` do tipo `folder` para v1.0.1 extraído, `start` passando `{input:game}` e `config` apontando para `{local}/echo-recomp/echo_settings.ini`), anexado automaticamente no workflow `.github/workflows/release.yml` e documentado no `README.md`.
+    - **Preparação para release `v0.1.1`:** atualizado `recomplauncher.json` (`EchoRecomp-v0.1.1-x86_64.AppImage`) e label do launcher (`v0.1.1`), com tag local `v0.1.1` criada.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
