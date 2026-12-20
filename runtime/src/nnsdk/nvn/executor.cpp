@@ -7184,6 +7184,15 @@ void Executor::clear_texture(const cmd::ClearTexture& c) {
         const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, level, 1, layer, layers};
         note_gpu_work();
         vkCmdClearColorImage(cmd_, t->image, VK_IMAGE_LAYOUT_GENERAL, &value.color, 1, &range);
+        // If this 3D texture is rendered via a 2D array layer_proxy (e.g. UE5 Translucent Lighting Volumes),
+        // clear the proxy too; otherwise subsequent additive LOAD_OP_LOAD passes accumulate light forever
+        // and copy_layers() overwrites the cleared 3D volume with blown-out HDR values.
+        if (is_3d && level == 0) {
+            if (auto it = layer_proxies_.find(t); it != layer_proxies_.end() && it->second && it->second->tex.image) {
+                const VkImageSubresourceRange prange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, it->second->tex.layers};
+                vkCmdClearColorImage(cmd_, it->second->tex.image, VK_IMAGE_LAYOUT_GENERAL, &value.color, 1, &prange);
+            }
+        }
         b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
         note_gpu_work();
@@ -11964,6 +11973,17 @@ void Executor::dispatch(const cmd::Dispatch& v) {
     else
         vkCmdDispatch(cmd_, x, y, z);
     barrier();
+    // If this compute shader wrote to a 3D texture that has a 2D array layer_proxy (e.g. UE5
+    // FClearTranslucentVolumeLightingCS clearing a 32x32x32 3D volume), sync the 3D volume into the proxy so the
+    // next additive LOAD_OP_LOAD render pass doesn't accumulate stale light forever.
+    if (!layer_proxies_.empty()) {
+        for (const Bound& b : textures) {
+            if (b.r->kind != Resource::Image || !b.r->is_written || !b.tex || b.tex->desc.target != kTarget3D) continue;
+            if (auto it = layer_proxies_.find(b.tex); it != layer_proxies_.end() && it->second && it->second->tex.image) {
+                copy_layers(it->second->tex, *b.tex, false);
+            }
+        }
+    }
     if (crumbs_on_)
         crumb_end();
     else if (fill_quirk_)
