@@ -23,6 +23,7 @@ const char* vk_result_name(VkResult r) {
         case VK_ERROR_FEATURE_NOT_PRESENT: return "VK_ERROR_FEATURE_NOT_PRESENT";
         case VK_ERROR_SURFACE_LOST_KHR: return "VK_ERROR_SURFACE_LOST_KHR";
         case VK_ERROR_OUT_OF_DATE_KHR: return "VK_ERROR_OUT_OF_DATE_KHR";
+        case VK_ERROR_DEVICE_LOST: return "VK_ERROR_DEVICE_LOST";
         case VK_SUBOPTIMAL_KHR: return "VK_SUBOPTIMAL_KHR";
         default: return "VkResult desconocido";
     }

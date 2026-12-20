@@ -8932,6 +8932,23 @@ void Executor::draw(const cmd::Draw& in) {
         d.indirect = 0;
     }
     if (gpu_args && !multi) {
+        if (args_host) {
+            const auto* a = reinterpret_cast<const uint32_t*>(args_host);
+            if (absurd_draw(a[0], a[1])) {
+                static int logged_gpu_absurd = 0;
+                if (nvn::first_times(logged_gpu_absurd, 32)) {
+                    const ProgramStage* vs = st_.stages[static_cast<int>(Stage::Vertex)];
+                    const ProgramStage* fs = st_.stages[static_cast<int>(Stage::Fragment)];
+                    NVN_LOG("indirecto GPU con argumentos imposibles en %#llx: %u x %u [%u %u %u %d %u] (vs %016llx fs %016llx)\n",
+                            static_cast<unsigned long long>(in.indirect), a[0], a[1], a[0], a[1], a[2],
+                            static_cast<int>(a[3]), a[4],
+                            static_cast<unsigned long long>(vs ? vs->print : 0),
+                            static_cast<unsigned long long>(fs ? fs->print : 0));
+                }
+                skipped_draws_++;
+                return;
+            }
+        }
         if (frame_ == trace_frame_) {
             NVN_LOG("F indirecto en la GPU %#llx (índices %d en %#llx)\n", static_cast<unsigned long long>(d.indirect),
                     d.index_type, static_cast<unsigned long long>(d.index_address));

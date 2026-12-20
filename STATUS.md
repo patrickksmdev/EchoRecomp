@@ -84,12 +84,15 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
     - **Aviso de uso de IA no `README.md`:** adicionada nota informando que partes do projeto foram desenvolvidas com auxílio de ferramentas de IA.
     - **Suporte ao RecompLauncher (`recomplauncher.json`):** criado manifesto seguindo a spec `elripalda/RecompLauncher` (`format: 1`, input `game` do tipo `folder` para v1.0.1 extraído, `start` passando `{input:game}` e `config` apontando para `{local}/echo-recomp/echo_settings.ini`), anexado automaticamente no workflow `.github/workflows/release.yml` e documentado no `README.md`.
     - **Preparação para release `v0.1.1`:** atualizado `recomplauncher.json` (`EchoRecomp-v0.1.1-x86_64.AppImage`) e label do launcher (`v0.1.1`), com tag local `v0.1.1` criada.
+    - **Mitigação de GPU hang (`AMDGPU MODE1 reset`) no mapa do mundo:** `runtime/src/nnsdk/nvn/executor.cpp` e `vk.cpp`. Captura com `migas` identificou um draw indireto vindo da GPU (`0x7f15dcb389b8`, passe `1384x780 - +z`, envio `19493`) com argumentos corrompidos como floats (`[3280882893, 1065353295, 0, 0, 0]` = `(-284.6f, 1.000009f)`), enquanto entradas vizinhas eram válidas (`[96, 1024..20433, 0, 0, 0]`). O `executor.cpp` só aplicava `absurd_draw()` no caminho CPU, deixando `vkCmdDrawIndexedIndirect` executar 3,28 bilhões de índices × 1,06 bilhão de instâncias e travar a GPU (derrubando o KDE no `MODE1 reset`). Adicionado guard `absurd_draw()` também para draws indiretos `!multi` com `args_host` mapeado (logando endereço, valores e hashes VS/FS ao descartar) e `case VK_ERROR_DEVICE_LOST:` em `vk_result_name()`. Falta investigar a causa raiz dos floats no buffer indireto e as texturas bugadas do mapa do mundo.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
+1. **Mapa do mundo — texturas bugadas + argumentos corrompidos em indirect draw (`0x7f15dcb389b8`):**
+   - Hang/reset evitado pelo guard `absurd_draw()` em `executor.cpp`; pendente confirmar em jogo se não há outro ponto que trave e investigar por que o buffer de argumentos indiretos da GPU recebeu floats (`-284.6f, 1.0f`) e o que causa as texturas bugadas.
+2. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
-2. **Jump tables restantes (160/5.937):**
+3. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
-3. **Limpeza de logs temporários:**
+4. **Limpeza de logs temporários:**
    - `generated/main_100.c`, `generated/main_1867.c`, e logs `[movie]` de `runtime/src/hle_movie.c` quando concluído.
 
 ## Comandos úteis
