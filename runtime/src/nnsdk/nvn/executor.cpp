@@ -3568,7 +3568,8 @@ void Executor::crumb_init(bool crumbs) {
         vkMapMemory(c->device, crumb_memory_, 0, bi.size, 0, &mapped) != VK_SUCCESS)
         return;
     crumb_map_ = static_cast<volatile uint32_t*>(mapped);
-    crumb_map_[0] = crumb_map_[1] = 0;
+    crumb_map_[0] = 0;
+    crumb_map_[1] = 0;
     if (!crumbs) return;
     crumbs_.resize(kCrumbs);
     crumbs_on_ = true;
