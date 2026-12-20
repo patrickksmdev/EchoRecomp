@@ -15,6 +15,24 @@ SDL_Window *hle_vi_get_window(void) {
 
 extern bool echo_menu_fullscreen(void);
 extern void echo_menu_set_fullscreen(bool fullscreen);
+extern int echo_menu_window_width(void);
+extern int echo_menu_window_height(void);
+extern void echo_menu_set_window_size(int width, int height);
+
+void hle_vi_set_window_size(int width, int height) {
+    if (width < 320 || height < 240) return;
+    echo_menu_set_window_size(width, height);
+    if (!g_window) return;
+    Uint32 flags = SDL_GetWindowFlags(g_window);
+    int is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+    if (!is_fs) {
+        SDL_SetWindowSize(g_window, width, height);
+        SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        LOG("[vi] window size set to %dx%d\n", width, height);
+    } else {
+        LOG("[vi] saved window size %dx%d (applies when exiting fullscreen)\n", width, height);
+    }
+}
 
 void hle_vi_toggle_fullscreen(void) {
     if (!g_window) return;
@@ -22,6 +40,12 @@ void hle_vi_toggle_fullscreen(void) {
     int is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
     Uint32 next = is_fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (SDL_SetWindowFullscreen(g_window, next) == 0) {
+        if (is_fs) {
+            int w = echo_menu_window_width();
+            int h = echo_menu_window_height();
+            SDL_SetWindowSize(g_window, w, h);
+            SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        }
         SDL_ShowCursor(is_fs ? SDL_ENABLE : SDL_DISABLE);
         echo_menu_set_fullscreen(!is_fs);
         LOG("[vi] fullscreen %s\n", is_fs ? "off" : "on");
@@ -101,12 +125,19 @@ HLE_FUNC("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", hle_vi_create_lay
         const char *fs_env = getenv("ECHO_FULLSCREEN");
         int start_fs = (fs_env && fs_env[0]) ? (fs_env[0] == '1') : (echo_menu_fullscreen() ? 1 : 0);
         if (start_fs) wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+        int win_w = echo_menu_window_width();
+        int win_h = echo_menu_window_height();
+        if (win_w < 320 || win_h < 240) {
+            win_w = 1280;
+            win_h = 720;
+        }
         g_window = SDL_CreateWindow("echo-recomp",
                                     SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                    1280, 720,
+                                    win_w, win_h,
                                     wflags);
         if (start_fs && g_window) SDL_ShowCursor(SDL_DISABLE);
-        LOG("[vi] created SDL2 Vulkan window %p%s\n", (void *)g_window, start_fs ? " (fullscreen)" : "");
+        LOG("[vi] created SDL2 Vulkan window %p %dx%d%s\n", (void *)g_window, win_w, win_h,
+            start_fs ? " (fullscreen)" : "");
     }
     if (c->x[0]) ST64(c->x[0], 1);
     c->x[0] = RES_OK;

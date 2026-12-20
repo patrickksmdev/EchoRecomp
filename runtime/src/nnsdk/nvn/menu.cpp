@@ -26,6 +26,7 @@
 extern "C" {
 SDL_Window* hle_vi_get_window(void);
 void hle_vi_toggle_fullscreen(void);
+void hle_vi_set_window_size(int width, int height);
 const char* echo_fs_mods_dir(void);
 int echo_fs_mod_count(void);
 const char* echo_fs_mod_name(int index);
@@ -42,6 +43,21 @@ std::atomic<float> g_volume{1.0f};
 std::atomic<bool> g_mute{false};
 std::atomic<int> g_op_mode{1};  // 1 = Docked, 0 = Handheld
 std::atomic<bool> g_fullscreen{false};
+std::atomic<int> g_win_width{1280};
+std::atomic<int> g_win_height{720};
+
+struct ResolutionPreset {
+    const char* label;
+    int width;
+    int height;
+};
+constexpr ResolutionPreset kResolutionPresets[] = {
+    {"1280 x 720 (HD)", 1280, 720},
+    {"1920 x 1080 (Full HD)", 1920, 1080},
+    {"2560 x 1440 (2K QHD)", 2560, 1440},
+    {"3840 x 2160 (4K UHD)", 3840, 2160},
+};
+constexpr int kNumResolutionPresets = static_cast<int>(sizeof(kResolutionPresets) / sizeof(kResolutionPresets[0]));
 
 std::mutex g_settings_mu;
 std::mutex g_event_mu;
@@ -108,6 +124,12 @@ void load_settings_once() {
                 g_op_mode.store(atoi(val) ? 1 : 0, std::memory_order_relaxed);
             } else if (key == "fullscreen") {
                 g_fullscreen.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "window_width") {
+                int w = atoi(val);
+                if (w >= 320 && w <= 7680) g_win_width.store(w, std::memory_order_relaxed);
+            } else if (key == "window_height") {
+                int h = atoi(val);
+                if (h >= 240 && h <= 4320) g_win_height.store(h, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -125,6 +147,8 @@ void save_settings() {
     fprintf(f, "mute=%d\n", g_mute.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "operation_mode=%d\n", g_op_mode.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "fullscreen=%d\n", g_fullscreen.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "window_width=%d\n", g_win_width.load(std::memory_order_relaxed));
+    fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
     fclose(f);
 }
 
@@ -349,6 +373,37 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 if (g_open.load(std::memory_order_relaxed)) SDL_ShowCursor(SDL_ENABLE);
             }
 
+            {
+                int cur_w = g_win_width.load(std::memory_order_relaxed);
+                int cur_h = g_win_height.load(std::memory_order_relaxed);
+                int cur_idx = -1;
+                for (int i = 0; i < kNumResolutionPresets; ++i) {
+                    if (kResolutionPresets[i].width == cur_w && kResolutionPresets[i].height == cur_h) {
+                        cur_idx = i;
+                        break;
+                    }
+                }
+                char custom_label[64];
+                const char* preview = (cur_idx >= 0) ? kResolutionPresets[cur_idx].label : custom_label;
+                if (cur_idx < 0) snprintf(custom_label, sizeof(custom_label), "%d x %d (Custom)", cur_w, cur_h);
+                if (ImGui::BeginCombo("Window Resolution", preview)) {
+                    for (int i = 0; i < kNumResolutionPresets; ++i) {
+                        bool selected = (i == cur_idx);
+                        if (ImGui::Selectable(kResolutionPresets[i].label, selected)) {
+                            hle_vi_set_window_size(kResolutionPresets[i].width, kResolutionPresets[i].height);
+                        }
+                        if (selected) ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
+                if (is_fs) {
+                    ImGui::TextDisabled("Active swapchain: %ux%u (fullscreen uses desktop resolution).",
+                                        extent.width, extent.height);
+                } else {
+                    ImGui::TextDisabled("Active swapchain: %ux%u.", extent.width, extent.height);
+                }
+            }
+
             bool show_fps = !flag_exists("sin_fps");
             if (ImGui::Checkbox("Show FPS Counter", &show_fps)) {
                 set_flag_file("sin_fps", !show_fps);
@@ -500,6 +555,24 @@ bool echo_menu_fullscreen(void) {
 void echo_menu_set_fullscreen(bool fullscreen) {
     load_settings_once();
     g_fullscreen.store(fullscreen, std::memory_order_release);
+    save_settings();
+}
+
+int echo_menu_window_width(void) {
+    load_settings_once();
+    return g_win_width.load(std::memory_order_relaxed);
+}
+
+int echo_menu_window_height(void) {
+    load_settings_once();
+    return g_win_height.load(std::memory_order_relaxed);
+}
+
+void echo_menu_set_window_size(int width, int height) {
+    if (width < 320 || width > 7680 || height < 240 || height > 4320) return;
+    load_settings_once();
+    g_win_width.store(width, std::memory_order_release);
+    g_win_height.store(height, std::memory_order_release);
     save_settings();
 }
 
