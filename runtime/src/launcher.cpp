@@ -332,8 +332,9 @@ void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::s
                          "CFLAGS='-O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                          "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable -I" + inc_dir + "' && "
                          "ls '" + gen_dir + "'/*.c '" + entry_c + "' | "
-                         "xargs -P $(nproc) -I{} sh -c 'out=\"" + obj_dir + "/$(basename \"$1\").o\"; "
-                         "[ \"$out\" -nt \"$1\" ] || '\"$CC\"' '\"$CFLAGS\"' -c \"$1\" -o \"$out\"' _ {} && "
+                         "xargs -P $(nproc) -I{} sh -c 'base=$(basename \"$1\"); out=\"" + obj_dir + "/$base.o\"; "
+                         "if [ ! \"$out\" -nt \"$1\" ]; then echo \"[cc] $base\"; '\"$CC\"' '\"$CFLAGS\"' -c \"$1\" -o \"$out\" || exit 255; fi' _ {} && "
+                         "echo '[ld] Linking libecho_game.so...' && "
                          "\"$CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
                 }
                 if (run_shell_stream(c4, st) != 0) throw std::runtime_error("Failed while compiling the game library");
