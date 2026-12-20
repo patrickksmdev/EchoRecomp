@@ -157,7 +157,10 @@ bool listed_in(const char* file, uint64_t print) {
 }
 
 // Compute con switch que se traducen con sus tablas de c1 a pesar de todo: los de <datos>/con_c1.
-bool c1_allowed(uint64_t print) { return listed_in("con_c1", print); }
+// UE5 Esper summon compute shaders need their c1 switch tables to avoid hanging the GPU (RADV MODE1 reset).
+bool c1_allowed(uint64_t print) {
+    return print == 0x00e1432aa42c2650ull || print == 0x60c9b226fe132a86ull || listed_in("con_c1", print);
+}
 
 // Etapas cuyo SPIR-V pasa por el optimizador de SPIRV-Tools (nvnshader::Options::optimize_stages; recompiler/spirv_opt.cpp:
 // el -O de spirv-opt sin tocar la interfaz ni los bindings). El driver de Qualcomm compila mal el flujo con banderas que
