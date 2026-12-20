@@ -271,6 +271,7 @@ HLE_FUNC("_ZN2nn7account9GetUserIdEPNS0_3UidERKNS0_10UserHandleE", hle_acc_get_u
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn7account9CloseUserERKNS0_10UserHandleE", hle_acc_close) { (void)c; }
+HLE_FUNC("_ZN2nn7account13PushOpenUsersEv", hle_acc_push_users) { (void)c; }
 
 HLE_FUNC("_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", hle_fs_get_entry_type) {
     uint32_t *out_type = (uint32_t *)(uintptr_t)c->x[0];

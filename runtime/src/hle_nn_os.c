@@ -1,5 +1,6 @@
 #include "hle.h"
 #include <SDL2/SDL.h>
+#include <errno.h>
 #include <pthread.h>
 #include <sys/mman.h>
 #include <time.h>
@@ -938,11 +939,25 @@ HLE_FUNC("nnosClearEvent", hle_nnos_clr_ev) { hle_ev_clear(c); }
 HLE_FUNC("nnosFinalizeEvent", hle_nnos_fini_ev) { (void)c; }
 HLE_FUNC("nnsslInitialize", hle_nnssl_init) { c->x[0] = RES_OK; }
 HLE_FUNC("_ZN2nn2oe20GetCurrentFocusStateEv", hle_oe_focus_state) { c->x[0] = 1; } /* InFocus */
+extern char **g_launch_argv;
 extern float echo_menu_master_volume(void);
 extern int echo_menu_operation_mode(void);
 
 HLE_FUNC("_ZN2nn2oe16GetOperationModeEv", hle_oe_op_mode) { c->x[0] = (uint64_t)echo_menu_operation_mode(); }
 HLE_FUNC("_ZN2nn2oe18GetPerformanceModeEv", hle_oe_perf_mode) { c->x[0] = (uint64_t)echo_menu_operation_mode(); }
+HLE_FUNC("_ZN2nn2oe31EnterExitRequestHandlingSectionEv", hle_oe_enter_exit_sec) { (void)c; }
+HLE_FUNC("_ZN2nn2oe31LeaveExitRequestHandlingSectionEv", hle_oe_leave_exit_sec) { (void)c; }
+HLE_FUNC("_ZN2nn2oe14ExecuteProgramEiPKvm", hle_oe_exec_program) {
+    int prog_idx = (int)c->x[0];
+    LOG("[oe] ExecuteProgram(index=%d, data=0x%llx, size=%llu) -> restarting process\n",
+        prog_idx, (unsigned long long)c->x[1], (unsigned long long)c->x[2]);
+    fflush(NULL);
+    if (prog_idx == 0 && g_launch_argv && g_launch_argv[0]) {
+        execv("/proc/self/exe", g_launch_argv);
+        LOG("[oe] execv(/proc/self/exe) failed: %s\n", strerror(errno));
+    }
+    _exit(0);
+}
 HLE_FUNC("_ZN2nn2oe25GetProgramTotalActiveTimeEv", hle_oe_active_time) {
     static uint64_t t0_ns = 0;
     struct timespec ts;

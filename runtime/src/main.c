@@ -38,8 +38,10 @@ static void call_guest(Cpu *c, uint64_t addr) {
 }
 
 const char *g_game_dir = "../game";
+char **g_launch_argv = NULL;
 
 int main(int argc, char **argv) {
+    g_launch_argv = argv;
     const char *game_dir = (argc > 1) ? argv[1] : "../game";
     g_game_dir = game_dir;
     char exefs[1024];
