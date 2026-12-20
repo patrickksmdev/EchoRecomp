@@ -765,11 +765,6 @@ uint64_t range_hash(const uint8_t* p, size_t size) {
     return h ^ (h >> 29);
 }
 
-// La huella con que un overlay sabe si la CPU del juego ha reescrito su rango: range_hash (entera hasta 16 KB y 64 bytes
-// de cada 2 KB por encima, así que 10 MB son 320 KB mirados). Una versión con menos muestras por encima de 1 MB salió de
-// medir en el emulador de Android un tiempo que era del propio emulador; no hacía falta y veía menos escrituras de la CPU.
-uint64_t overlay_hash(const uint8_t* p, size_t size) { return range_hash(p, size); }
-
 // Huella de todos los bytes (range_hash solo mira 64 de cada 2 KB pasados 16 KB): por trozos de 16 KB, que range_hash
 // mira enteros. 1 MB: 0,07 ms medido en un Mac M, ~0,2 ms estimado en la Flip; solo para lo que una escritura exacta
 // marcó (Texture::level_full_hash).
@@ -778,6 +773,13 @@ uint64_t full_hash(const uint8_t* p, size_t size) {
     for (size_t at = 0; at < size; at += 16 * 1024)
         h = (h ^ range_hash(p + at, std::min<size_t>(16 * 1024, size - at))) * 0xff51afd7ed558ccdULL;
     return h ^ (h >> 33);
+}
+
+// La huella con que un overlay sabe si la CPU del juego ha reescrito su rango: entera hasta 256 KB (UE5 reescribe
+// indirect draw args dentro de buffers de 64 KB en offsets 0x8c..0x1e0, que range_hash saltaba por muestrear solo
+// 64 bytes de cada 2 KB). Por encima de 256 KB, range_hash.
+uint64_t overlay_hash(const uint8_t* p, size_t size) {
+    return size <= 256 * 1024 ? full_hash(p, size) : range_hash(p, size);
 }
 
 // Capas y niveles que sube upload(): level_hash, level_forced y level_full_hash van por capa x nivel.
@@ -4453,6 +4455,10 @@ void Executor::apply(const Command& c) {
                 // el relleno va también a él (patch_overlay); si no, los overlays que lo tocan dejan de valer.
                 auto* p = reinterpret_cast<uint32_t*>(v.address);
                 auto keep = overlay_containing(v.address, v.size);  // antes de escribir: ¿sigue valiendo?
+                if (frame_ == trace_frame_)
+                    NVN_LOG("F ClearBuffer %#llx size=%llu val=%#x (%s)\n",
+                            static_cast<unsigned long long>(v.address), static_cast<unsigned long long>(v.size),
+                            v.value, keep != overlays_.end() ? "overlay" : "mem");
                 const std::vector<uint64_t> partial =
                     keep == overlays_.end() ? overlays_before_cpu_write(v.address, v.size) : std::vector<uint64_t>{};
                 for (uint64_t k = 0; k < v.size / 4; k++) p[k] = v.value;
