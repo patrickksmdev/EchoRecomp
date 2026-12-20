@@ -1,0 +1,555 @@
+#include "nnsdk/nvn/menu.h"
+
+#include <SDL2/SDL.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "imgui.h"
+#include "imgui_impl_sdl2.h"
+#include "imgui_impl_vulkan.h"
+#include "nnsdk/nvn/commands.h"
+#include "nnsdk/nvn/flags.h"
+#include "nnsdk/nvn/nvn.h"
+#include "nnsdk/runtime.h"
+
+extern "C" {
+SDL_Window* hle_vi_get_window(void);
+void hle_vi_toggle_fullscreen(void);
+}
+
+namespace {
+
+std::atomic<bool> g_open{false};
+std::atomic<bool> g_settings_loaded{false};
+std::atomic<float> g_volume{1.0f};
+std::atomic<bool> g_mute{false};
+std::atomic<int> g_op_mode{1};  // 1 = Docked, 0 = Handheld
+
+std::mutex g_settings_mu;
+std::mutex g_event_mu;
+std::vector<SDL_Event> g_pending_events;
+
+std::mutex g_vk_mu;
+bool g_imgui_init = false;
+VkFormat g_rp_format = VK_FORMAT_UNDEFINED;
+VkRenderPass g_render_pass = VK_NULL_HANDLE;
+VkExtent2D g_fb_extent{};
+uint32_t g_swapchain_image_count = 0;
+float g_last_scale = 0.0f;
+
+struct ImageTarget {
+    VkImageView view = VK_NULL_HANDLE;
+    VkFramebuffer fb = VK_NULL_HANDLE;
+};
+std::unordered_map<uint64_t, ImageTarget> g_targets;
+
+std::string data_dir() {
+    const char* d = getenv("NIER_DATA");
+    return (d && d[0]) ? std::string(d) : std::string(".");
+}
+
+std::string ini_path() {
+    return data_dir() + "/echo_settings.ini";
+}
+
+bool flag_exists(const char* name) {
+    std::string p = data_dir() + "/" + name;
+    return access(p.c_str(), F_OK) == 0;
+}
+
+void set_flag_file(const char* name, bool present) {
+    std::string p = data_dir() + "/" + name;
+    if (present) {
+        FILE* f = fopen(p.c_str(), "wb");
+        if (f) fclose(f);
+    } else {
+        unlink(p.c_str());
+    }
+}
+
+void load_settings_once() {
+    if (g_settings_loaded.load(std::memory_order_acquire)) return;
+    std::lock_guard lock(g_settings_mu);
+    if (g_settings_loaded.load(std::memory_order_relaxed)) return;
+
+    FILE* f = fopen(ini_path().c_str(), "rb");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) {
+            char* eq = strchr(line, '=');
+            if (!eq) continue;
+            *eq = '\0';
+            std::string key(line);
+            const char* val = eq + 1;
+            if (key == "volume") {
+                float v = strtof(val, nullptr);
+                g_volume.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed);
+            } else if (key == "mute") {
+                g_mute.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "operation_mode") {
+                g_op_mode.store(atoi(val) ? 1 : 0, std::memory_order_relaxed);
+            }
+        }
+        fclose(f);
+    }
+    g_settings_loaded.store(true, std::memory_order_release);
+}
+
+void save_settings() {
+    std::lock_guard lock(g_settings_mu);
+    std::string dir = data_dir();
+    mkdir(dir.c_str(), 0755);
+    FILE* f = fopen(ini_path().c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "volume=%.3f\n", g_volume.load(std::memory_order_relaxed));
+    fprintf(f, "mute=%d\n", g_mute.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "operation_mode=%d\n", g_op_mode.load(std::memory_order_relaxed) ? 1 : 0);
+    fclose(f);
+}
+
+void apply_style(float scale) {
+    ImGuiStyle& s = ImGui::GetStyle();
+    s = ImGuiStyle();
+    ImGui::StyleColorsDark(&s);
+    s.WindowRounding = 8.0f;
+    s.FrameRounding = 5.0f;
+    s.GrabRounding = 4.0f;
+    s.PopupRounding = 6.0f;
+    s.TabRounding = 5.0f;
+    s.WindowBorderSize = 1.0f;
+    s.FrameBorderSize = 0.0f;
+    s.WindowPadding = ImVec2(14.0f, 12.0f);
+    s.FramePadding = ImVec2(10.0f, 6.0f);
+    s.ItemSpacing = ImVec2(10.0f, 8.0f);
+
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_WindowBg] = ImVec4(0.08f, 0.09f, 0.12f, 0.92f);
+    c[ImGuiCol_TitleBg] = ImVec4(0.11f, 0.13f, 0.18f, 0.96f);
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.16f, 0.21f, 0.31f, 0.98f);
+    c[ImGuiCol_Border] = ImVec4(0.28f, 0.35f, 0.48f, 0.65f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.15f, 0.18f, 0.24f, 0.90f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.22f, 0.28f, 0.38f, 0.95f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.28f, 0.36f, 0.50f, 1.00f);
+    c[ImGuiCol_Button] = ImVec4(0.20f, 0.28f, 0.42f, 0.95f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.28f, 0.40f, 0.60f, 1.00f);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.34f, 0.48f, 0.72f, 1.00f);
+    c[ImGuiCol_CheckMark] = ImVec4(0.45f, 0.75f, 1.00f, 1.00f);
+    c[ImGuiCol_SliderGrab] = ImVec4(0.40f, 0.68f, 0.98f, 0.95f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.55f, 0.80f, 1.00f, 1.00f);
+    c[ImGuiCol_Tab] = ImVec4(0.14f, 0.17f, 0.24f, 0.90f);
+    c[ImGuiCol_TabHovered] = ImVec4(0.26f, 0.38f, 0.56f, 0.95f);
+    c[ImGuiCol_TabActive] = ImVec4(0.22f, 0.32f, 0.48f, 1.00f);
+
+    s.ScaleAllSizes(scale);
+    ImGui::GetIO().FontGlobalScale = scale;
+}
+
+void destroy_targets_locked(VkDevice device) {
+    for (auto& [k, t] : g_targets) {
+        if (t.fb) vkDestroyFramebuffer(device, t.fb, nullptr);
+        if (t.view) vkDestroyImageView(device, t.view, nullptr);
+    }
+    g_targets.clear();
+}
+
+bool create_render_pass_locked(VkDevice device, VkFormat format) {
+    if (g_render_pass && g_rp_format == format) return true;
+    destroy_targets_locked(device);
+    if (g_render_pass) {
+        vkDestroyRenderPass(device, g_render_pass, nullptr);
+        g_render_pass = VK_NULL_HANDLE;
+    }
+
+    VkAttachmentDescription att{};
+    att.format = format;
+    att.samples = VK_SAMPLE_COUNT_1_BIT;
+    att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    att.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    att.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+
+    VkAttachmentReference color_ref{};
+    color_ref.attachment = 0;
+    color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &color_ref;
+
+    VkSubpassDependency dep{};
+    dep.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dep.dstSubpass = 0;
+    dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dep.srcAccessMask = 0;
+    dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    VkRenderPassCreateInfo rpci{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    rpci.attachmentCount = 1;
+    rpci.pAttachments = &att;
+    rpci.subpassCount = 1;
+    rpci.pSubpasses = &subpass;
+    rpci.dependencyCount = 1;
+    rpci.pDependencies = &dep;
+
+    if (vkCreateRenderPass(device, &rpci, nullptr, &g_render_pass) != VK_SUCCESS) {
+        NVN_LOG("[menu] vkCreateRenderPass failed\n");
+        return false;
+    }
+    g_rp_format = format;
+    return true;
+}
+
+bool ensure_imgui_locked(nvn::VkContext* c, SDL_Window* win, VkFormat format, uint32_t img_count) {
+    if (!create_render_pass_locked(c->device, format)) return false;
+
+    if (g_imgui_init) {
+        if (img_count > g_swapchain_image_count && img_count >= 2) {
+            ImGui_ImplVulkan_SetMinImageCount(img_count);
+            g_swapchain_image_count = img_count;
+        }
+        return true;
+    }
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;  // keep ImGui layout stateless
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+
+    if (!ImGui_ImplSDL2_InitForVulkan(win)) {
+        NVN_LOG("[menu] ImGui_ImplSDL2_InitForVulkan failed\n");
+        ImGui::DestroyContext();
+        return false;
+    }
+
+    ImGui_ImplVulkan_InitInfo init{};
+    init.ApiVersion = VK_API_VERSION_1_1;
+    init.Instance = c->instance;
+    init.PhysicalDevice = c->gpu;
+    init.Device = c->device;
+    init.QueueFamily = c->queue_family;
+    init.Queue = c->queue;
+    init.RenderPass = g_render_pass;
+    init.MinImageCount = std::max(img_count, 2u);
+    init.ImageCount = std::max(img_count, 2u);
+    init.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+    init.DescriptorPoolSize = 8;
+
+    {
+        std::lock_guard queue_lock(nvn::vk_queue_mutex());
+        if (!ImGui_ImplVulkan_Init(&init)) {
+            NVN_LOG("[menu] ImGui_ImplVulkan_Init failed\n");
+            ImGui_ImplSDL2_Shutdown();
+            ImGui::DestroyContext();
+            return false;
+        }
+    }
+
+    g_swapchain_image_count = init.ImageCount;
+    g_imgui_init = true;
+    g_last_scale = 0.0f;
+    NVN_LOG("[menu] ImGui overlay initialized\n");
+    return true;
+}
+
+ImageTarget* get_target_locked(VkDevice device, VkImage image, VkExtent2D extent, VkFormat format) {
+    if (g_fb_extent.width != extent.width || g_fb_extent.height != extent.height) {
+        destroy_targets_locked(device);
+        g_fb_extent = extent;
+    }
+    uint64_t key = reinterpret_cast<uint64_t>(image);
+    auto it = g_targets.find(key);
+    if (it != g_targets.end()) return &it->second;
+
+    ImageTarget t{};
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vci.image = image;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format = format;
+    vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    if (vkCreateImageView(device, &vci, nullptr, &t.view) != VK_SUCCESS) return nullptr;
+
+    VkFramebufferCreateInfo fci{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    fci.renderPass = g_render_pass;
+    fci.attachmentCount = 1;
+    fci.pAttachments = &t.view;
+    fci.width = extent.width;
+    fci.height = extent.height;
+    fci.layers = 1;
+    if (vkCreateFramebuffer(device, &fci, nullptr, &t.fb) != VK_SUCCESS) {
+        vkDestroyImageView(device, t.view, nullptr);
+        return nullptr;
+    }
+
+    auto [ins, _] = g_targets.emplace(key, t);
+    return &ins->second;
+}
+
+void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout old_layout, VkImageLayout new_layout,
+                   VkAccessFlags src_access, VkAccessFlags dst_access, VkPipelineStageFlags src_stage,
+                   VkPipelineStageFlags dst_stage) {
+    VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    b.srcAccessMask = src_access;
+    b.dstAccessMask = dst_access;
+    b.oldLayout = old_layout;
+    b.newLayout = new_layout;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image = image;
+    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &b);
+}
+
+void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
+    const float w = std::clamp(extent.width * 0.42f, 400.0f, 620.0f);
+    ImGui::SetNextWindowPos(ImVec2(extent.width * 0.5f, extent.height * 0.5f), ImGuiCond_FirstUseEver,
+                            ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(w, 0.0f), ImGuiCond_Always);
+
+    bool open = g_open.load(std::memory_order_relaxed);
+    if (!ImGui::Begin("echo-recomp Settings", &open,
+                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
+        ImGui::End();
+        if (!open) echo_menu_close();
+        return;
+    }
+
+    if (ImGui::BeginTabBar("SettingsTabs")) {
+        if (ImGui::BeginTabItem("Video")) {
+            Uint32 flags = win ? SDL_GetWindowFlags(win) : 0;
+            bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+            if (ImGui::Checkbox("Fullscreen Borderless (F11 / Alt+Enter)", &is_fs)) {
+                hle_vi_toggle_fullscreen();
+                if (g_open.load(std::memory_order_relaxed)) SDL_ShowCursor(SDL_ENABLE);
+            }
+
+            bool show_fps = !flag_exists("sin_fps");
+            if (ImGui::Checkbox("Show FPS Counter", &show_fps)) {
+                set_flag_file("sin_fps", !show_fps);
+            }
+
+            ImGui::Spacing();
+            int op_mode = g_op_mode.load(std::memory_order_relaxed);
+            const char* modes[] = {"Handheld (720p target)", "Docked (1080p target)"};
+            if (ImGui::Combo("Console Mode", &op_mode, modes, 2)) {
+                g_op_mode.store(op_mode, std::memory_order_release);
+                save_settings();
+            }
+            ImGui::TextDisabled("Console Mode change takes effect on restart.");
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Audio")) {
+            float vol_pct = g_volume.load(std::memory_order_relaxed) * 100.0f;
+            if (ImGui::SliderFloat("Master Volume", &vol_pct, 0.0f, 100.0f, "%.0f%%")) {
+                g_volume.store(std::clamp(vol_pct / 100.0f, 0.0f, 1.0f), std::memory_order_release);
+                save_settings();
+            }
+            bool mute = g_mute.load(std::memory_order_relaxed);
+            if (ImGui::Checkbox("Mute Audio", &mute)) {
+                g_mute.store(mute, std::memory_order_release);
+                save_settings();
+            }
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Fixes")) {
+            bool fragdepth_fix = !flag_exists("sin_bias_fragdepth");
+            if (ImGui::Checkbox("Character/Esper FragDepth bias fix", &fragdepth_fix)) {
+                set_flag_file("sin_bias_fragdepth", !fragdepth_fix);
+            }
+            ImGui::TextDisabled("Avoids black rectangles on characters/Bahamut (live).");
+
+            ImGui::Spacing();
+            bool fire_lod_fix = !flag_exists("sin_fix_fuego_lod");
+            if (ImGui::Checkbox("Fire Explicit LOD 0.0 fix", &fire_lod_fix)) {
+                set_flag_file("sin_fix_fuego_lod", !fire_lod_fix);
+            }
+            ImGui::TextDisabled("Prevents blocky maze cracks on fire shaders (takes effect on shader compile).");
+            ImGui::EndTabItem();
+        }
+
+        ImGui::EndTabBar();
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    ImGui::TextDisabled("F1 / Back+Start: Toggle   |   Esc: Close");
+    ImGui::SameLine(ImGui::GetWindowWidth() - 105.0f);
+    if (ImGui::Button("Close", ImVec2(90.0f, 0.0f))) {
+        open = false;
+    }
+
+    ImGui::End();
+    if (!open) echo_menu_close();
+}
+
+}  // namespace
+
+extern "C" {
+
+bool echo_menu_is_open(void) {
+    return g_open.load(std::memory_order_acquire);
+}
+
+void echo_menu_toggle(void) {
+    load_settings_once();
+    bool prev = g_open.load(std::memory_order_relaxed);
+    bool next = !prev;
+    g_open.store(next, std::memory_order_release);
+    if (SDL_Window* win = hle_vi_get_window()) {
+        Uint32 flags = SDL_GetWindowFlags(win);
+        bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+        if (next) {
+            SDL_ShowCursor(SDL_ENABLE);
+        } else if (is_fs) {
+            SDL_ShowCursor(SDL_DISABLE);
+        }
+    }
+    NVN_LOG("[menu] %s\n", next ? "opened" : "closed");
+}
+
+void echo_menu_close(void) {
+    if (!g_open.exchange(false, std::memory_order_acq_rel)) return;
+    if (SDL_Window* win = hle_vi_get_window()) {
+        Uint32 flags = SDL_GetWindowFlags(win);
+        bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+        if (is_fs) SDL_ShowCursor(SDL_DISABLE);
+    }
+    NVN_LOG("[menu] closed\n");
+}
+
+void echo_menu_push_event(const void* sdl_event) {
+    if (!sdl_event) return;
+    std::lock_guard lock(g_event_mu);
+    if (g_pending_events.size() < 256) {
+        g_pending_events.push_back(*static_cast<const SDL_Event*>(sdl_event));
+    }
+}
+
+float echo_menu_master_volume(void) {
+    load_settings_once();
+    if (g_mute.load(std::memory_order_relaxed)) return 0.0f;
+    return g_volume.load(std::memory_order_relaxed);
+}
+
+int echo_menu_operation_mode(void) {
+    load_settings_once();
+    return g_op_mode.load(std::memory_order_relaxed);
+}
+
+}  // extern "C"
+
+namespace nvn::menu {
+
+void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
+    if (!g_open.load(std::memory_order_acquire)) {
+        // Keep queue empty while closed
+        std::lock_guard lock(g_event_mu);
+        g_pending_events.clear();
+        return;
+    }
+
+    load_settings_once();
+    VkContext* c = vk();
+    SDL_Window* win = hle_vi_get_window();
+    if (!c || !win || !image || extent.width == 0 || extent.height == 0) return;
+
+    std::lock_guard vk_lock(g_vk_mu);
+    if (!ensure_imgui_locked(c, win, format, 3)) return;
+
+    ImageTarget* target = get_target_locked(c->device, image, extent, format);
+    if (!target) return;
+
+    // Drain queued SDL events on the render thread
+    std::vector<SDL_Event> events;
+    {
+        std::lock_guard lock(g_event_mu);
+        events.swap(g_pending_events);
+    }
+    for (const SDL_Event& ev : events) {
+        ImGui_ImplSDL2_ProcessEvent(&ev);
+    }
+
+    const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
+    if (std::fabs(scale - g_last_scale) > 0.05f) {
+        apply_style(scale);
+        g_last_scale = scale;
+    }
+
+    ImGui_ImplVulkan_NewFrame();
+    ImGui_ImplSDL2_NewFrame();
+    ImGui::NewFrame();
+
+    draw_menu_ui(win, extent);
+
+    ImGui::Render();
+    ImDrawData* draw_data = ImGui::GetDrawData();
+    if (!draw_data || draw_data->CmdListsCount == 0) return;
+
+    image_barrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                  VK_ACCESS_TRANSFER_WRITE_BIT,
+                  VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+
+    VkRenderPassBeginInfo rpbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    rpbi.renderPass = g_render_pass;
+    rpbi.framebuffer = target->fb;
+    rpbi.renderArea = {{0, 0}, extent};
+    vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+
+    ImGui_ImplVulkan_RenderDrawData(draw_data, cmd);
+
+    vkCmdEndRenderPass(cmd);
+}
+
+void reset() {
+    std::lock_guard vk_lock(g_vk_mu);
+    VkContext* c = vk();
+    if (!c) return;
+    destroy_targets_locked(c->device);
+    g_fb_extent = {};
+}
+
+void shutdown() {
+    std::lock_guard vk_lock(g_vk_mu);
+    VkContext* c = vk();
+    if (c) {
+        destroy_targets_locked(c->device);
+    }
+    if (g_imgui_init) {
+        if (c) {
+            std::lock_guard queue_lock(vk_queue_mutex());
+            vkQueueWaitIdle(c->queue);
+        }
+        ImGui_ImplVulkan_Shutdown();
+        ImGui_ImplSDL2_Shutdown();
+        ImGui::DestroyContext();
+        g_imgui_init = false;
+    }
+    if (c && g_render_pass) {
+        vkDestroyRenderPass(c->device, g_render_pass, nullptr);
+        g_render_pass = VK_NULL_HANDLE;
+    }
+    g_rp_format = VK_FORMAT_UNDEFINED;
+    g_fb_extent = {};
+}
+
+}  // namespace nvn::menu

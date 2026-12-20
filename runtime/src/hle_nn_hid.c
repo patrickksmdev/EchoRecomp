@@ -72,6 +72,10 @@ static int32_t clamp_axis(int32_t v) {
 }
 
 extern void hle_vi_toggle_fullscreen(void);
+extern bool echo_menu_is_open(void);
+extern void echo_menu_toggle(void);
+extern void echo_menu_close(void);
+extern void echo_menu_push_event(const void *sdl_event);
 
 static void request_clean_exit(const char *reason) {
     static int g_exiting = 0;
@@ -98,20 +102,66 @@ static void hid_poll_locked(void) {
     SDL_PumpEvents();
 
     SDL_Event ev;
-    if (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_QUIT, SDL_QUIT) > 0) {
-        request_clean_exit("SDL_QUIT");
-    }
-    while (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_WINDOWEVENT, SDL_WINDOWEVENT) > 0) {
-        if (ev.window.event == SDL_WINDOWEVENT_CLOSE) {
-            request_clean_exit("window close");
-        }
-    }
-    while (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_CONTROLLERDEVICEADDED, SDL_CONTROLLERDEVICEREMAPPED) > 0) {
-        if (ev.type == SDL_CONTROLLERDEVICEADDED || ev.type == SDL_CONTROLLERDEVICEREMOVED) {
+    while (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0) {
+        if (ev.type == SDL_QUIT) {
+            request_clean_exit("SDL_QUIT");
+        } else if (ev.type == SDL_WINDOWEVENT) {
+            if (ev.window.event == SDL_WINDOWEVENT_CLOSE) {
+                request_clean_exit("window close");
+            } else if (echo_menu_is_open()) {
+                echo_menu_push_event(&ev);
+            }
+        } else if (ev.type == SDL_CONTROLLERDEVICEADDED || ev.type == SDL_CONTROLLERDEVICEREMOVED) {
             open_first_controller();
+        } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F1) {
+            echo_menu_toggle();
+        } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
+                   echo_menu_is_open()) {
+            echo_menu_close();
+        } else if (echo_menu_is_open()) {
+            echo_menu_push_event(&ev);
         }
     }
     if (!g_pad) open_first_controller();
+
+    /* Controller Back+Start (Minus+Plus) toggles the settings menu */
+    static int prev_pad_menu = 0;
+    int pad_menu = 0;
+    if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
+        pad_menu = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK) &&
+                   SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START);
+    }
+    if (pad_menu && !prev_pad_menu) {
+        echo_menu_toggle();
+    }
+    prev_pad_menu = pad_menu;
+
+    if (echo_menu_is_open()) {
+        int numkeys_open = 0;
+        const Uint8 *ks_open = SDL_GetKeyboardState(&numkeys_open);
+        int alt_open = (ks_open && numkeys_open > SDL_SCANCODE_RALT) &&
+                       (ks_open[SDL_SCANCODE_LALT] || ks_open[SDL_SCANCODE_RALT]);
+        if (ks_open && numkeys_open > SDL_SCANCODE_F4 && ks_open[SDL_SCANCODE_F4] && alt_open) {
+            request_clean_exit("Alt+F4");
+        }
+        int fs_open = (ks_open && numkeys_open > SDL_SCANCODE_F11) &&
+                      (ks_open[SDL_SCANCODE_F11] || (alt_open && ks_open[SDL_SCANCODE_RETURN]));
+        static int prev_fs_open = 0;
+        if (fs_open && !prev_fs_open) {
+            hle_vi_toggle_fullscreen();
+            SDL_ShowCursor(SDL_ENABLE);
+        }
+        prev_fs_open = fs_open;
+
+        g_npad_state.sampling_number = g_sample_num++;
+        g_npad_state.buttons = 0;
+        g_npad_state.stick_lx = 0;
+        g_npad_state.stick_ly = 0;
+        g_npad_state.stick_rx = 0;
+        g_npad_state.stick_ry = 0;
+        g_npad_state.attributes = 1u;
+        return;
+    }
 
     uint64_t btns = 0;
     int32_t lx = 0, ly = 0, rx = 0, ry = 0;

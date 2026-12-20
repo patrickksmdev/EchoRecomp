@@ -23,6 +23,7 @@
 #include "nnsdk/nvn/flags.h"
 #include "nnsdk/nvn/hud.h"
 #include "nnsdk/nvn/lsfg/framegen.h"
+#include "nnsdk/nvn/menu.h"
 #include "nnsdk/nvn/touch.h"
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/nvn/objects.h"
@@ -756,6 +757,7 @@ void follow_native_window(nvn::Window& w) {
             vkQueueWaitIdle(c->queue);  // lo presentado en la vieja, terminado antes de soltarla
         }
         nvn::touch::reset();  // sus framebuffers apuntaban a las imágenes del swapchain viejo
+        nvn::menu::reset();
         if (w.swapchain) vkDestroySwapchainKHR(c->device, w.swapchain, nullptr);
         if (w.surface) vkDestroySurfaceKHR(c->instance, w.surface, nullptr);
         w.swapchain = VK_NULL_HANDLE;
@@ -850,6 +852,7 @@ void nvn::present(Window& w, int index) {
                 vkQueueWaitIdle(c->queue);
             }
             nvn::touch::reset();
+            nvn::menu::reset();
             if (w.swapchain) {
                 vkDestroySwapchainKHR(c->device, w.swapchain, nullptr);
                 w.swapchain = VK_NULL_HANDLE;
@@ -867,6 +870,7 @@ void nvn::present(Window& w, int index) {
             vkQueueWaitIdle(c->queue);
         }
         nvn::touch::reset();
+        nvn::menu::reset();
         if (w.swapchain) {
             vkDestroySwapchainKHR(c->device, w.swapchain, nullptr);
             w.swapchain = VK_NULL_HANDLE;
@@ -954,6 +958,7 @@ void nvn::present(Window& w, int index) {
     // Controles táctiles primero, con transparencia de verdad (el HUD copia buffers RGBA y no puede mezclar).
     nvn::touch::record(slot.cmd, w.images[image], w.extent, w.format);
     hud::record(slot.cmd, w.images[image], w.extent, w.format);  // FPS y gráfica, encima del frame
+    nvn::menu::record(slot.cmd, w.images[image], w.extent, w.format);
     barrier(slot.cmd, w.images[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     vkEndCommandBuffer(slot.cmd);
 
@@ -1087,6 +1092,7 @@ void nvnWindowFinalize(void* window) {
                 vkQueueWaitIdle(c->queue);
             }
             nvn::touch::reset();
+            nvn::menu::reset();
             if (w->swapchain) vkDestroySwapchainKHR(c->device, w->swapchain, nullptr);
             if (w->surface) vkDestroySurfaceKHR(c->instance, w->surface, nullptr);
         }

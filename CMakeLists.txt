@@ -35,6 +35,16 @@ file(GLOB NVN_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/nnsdk/nvn/lsfg/*.cpp"
 )
 
+set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
+set(IMGUI_SOURCES
+    "${IMGUI_DIR}/imgui.cpp"
+    "${IMGUI_DIR}/imgui_draw.cpp"
+    "${IMGUI_DIR}/imgui_tables.cpp"
+    "${IMGUI_DIR}/imgui_widgets.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_sdl2.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp"
+)
+
 add_executable(echo_recomp
     runtime/src/main.c
     runtime/src/loader.c
@@ -47,11 +57,14 @@ add_executable(echo_recomp
     runtime/src/hle_movie.c
     runtime/src/niagara_vm.c
     runtime/src/nnsdk_compat.cpp
+    ${IMGUI_SOURCES}
     ${NVN_SOURCES}
     $<TARGET_OBJECTS:echo_game>
 )
 target_include_directories(echo_recomp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
     ${SDL2_INCLUDE_DIRS}
     ${VULKAN_INCLUDE_DIRS}
     ${FFMPEG_INCLUDE_DIRS}

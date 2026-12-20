@@ -938,8 +938,11 @@ HLE_FUNC("nnosClearEvent", hle_nnos_clr_ev) { hle_ev_clear(c); }
 HLE_FUNC("nnosFinalizeEvent", hle_nnos_fini_ev) { (void)c; }
 HLE_FUNC("nnsslInitialize", hle_nnssl_init) { c->x[0] = RES_OK; }
 HLE_FUNC("_ZN2nn2oe20GetCurrentFocusStateEv", hle_oe_focus_state) { c->x[0] = 1; } /* InFocus */
-HLE_FUNC("_ZN2nn2oe16GetOperationModeEv", hle_oe_op_mode) { c->x[0] = 1; } /* Docked */
-HLE_FUNC("_ZN2nn2oe18GetPerformanceModeEv", hle_oe_perf_mode) { c->x[0] = 1; } /* Boost */
+extern float echo_menu_master_volume(void);
+extern int echo_menu_operation_mode(void);
+
+HLE_FUNC("_ZN2nn2oe16GetOperationModeEv", hle_oe_op_mode) { c->x[0] = (uint64_t)echo_menu_operation_mode(); }
+HLE_FUNC("_ZN2nn2oe18GetPerformanceModeEv", hle_oe_perf_mode) { c->x[0] = (uint64_t)echo_menu_operation_mode(); }
 HLE_FUNC("_ZN2nn2oe25GetProgramTotalActiveTimeEv", hle_oe_active_time) {
     static uint64_t t0_ns = 0;
     struct timespec ts;
@@ -1226,13 +1229,14 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
             return;
         }
         uint32_t host_bytes = size;
+        float eff_vol = ao->vol * echo_menu_master_volume();
         if (ao->ch == 6) {
             // Downmix 5.1 (FL, FR, C, LFE, RL, RR) -> stereo S16
             uint32_t nframes = size / 12u;
             const int16_t *src = (const int16_t *)(uintptr_t)data;
             int16_t tmp[1024];
             uint32_t off = 0;
-            float vol = ao->vol;
+            float vol = eff_vol;
             while (off < nframes) {
                 uint32_t n = nframes - off;
                 if (n > 512) n = 512;
@@ -1253,7 +1257,7 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
                 off += n;
             }
             host_bytes = nframes * 4u;
-        } else if (ao->vol >= 0.999f) {
+        } else if (eff_vol >= 0.999f) {
             SDL_QueueAudio(ao->dev, (const void *)(uintptr_t)data, size);
         } else {
             uint32_t nsamples = size / 2u;
@@ -1264,7 +1268,7 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
                 uint32_t n = nsamples - off;
                 if (n > 2048) n = 2048;
                 for (uint32_t i = 0; i < n; i++) {
-                    int32_t v = (int32_t)(src[off + i] * ao->vol);
+                    int32_t v = (int32_t)(src[off + i] * eff_vol);
                     if (v > 32767) v = 32767;
                     if (v < -32768) v = -32768;
                     tmp[i] = (int16_t)v;
