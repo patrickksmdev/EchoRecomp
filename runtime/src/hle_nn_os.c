@@ -930,6 +930,14 @@ HLE_FUNC("nnsslInitialize", hle_nnssl_init) { c->x[0] = RES_OK; }
 HLE_FUNC("_ZN2nn2oe20GetCurrentFocusStateEv", hle_oe_focus_state) { c->x[0] = 1; } /* InFocus */
 HLE_FUNC("_ZN2nn2oe16GetOperationModeEv", hle_oe_op_mode) { c->x[0] = 1; } /* Docked */
 HLE_FUNC("_ZN2nn2oe18GetPerformanceModeEv", hle_oe_perf_mode) { c->x[0] = 1; } /* Boost */
+HLE_FUNC("_ZN2nn2oe25GetProgramTotalActiveTimeEv", hle_oe_active_time) {
+    static uint64_t t0_ns = 0;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now_ns = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    if (!t0_ns) t0_ns = now_ns;
+    c->x[0] = now_ns - t0_ns;
+}
 
 HLE_FUNC("multimedia_GetAllocator", hle_mm_get_alloc) {
     static uint8_t dummy_mm_alloc[256] = {0};
