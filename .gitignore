@@ -17,3 +17,4 @@ saves/
 shader_cache/
 *.log
 *.ini
+*.AppImage

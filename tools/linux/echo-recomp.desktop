@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=echo-recomp
+Comment=Final Fantasy Resonance static recompilation runtime (bring your own game files)
+Exec=echo_recomp
+Icon=echo-recomp
+Categories=Game;
+Terminal=false

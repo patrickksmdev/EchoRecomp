@@ -52,7 +52,13 @@ The GUI validates your extracted game directory (`exefs/main`, `exefs/subsdk0`, 
 
 Run `python3 tools/builder_gui.py --check` for a quick CLI environment check.
 
-### Option B: Command Line
+### Option C: AppImage Packaging (Release)
+```bash
+./tools/linux/appimage.sh
+```
+Builds `build/dist/EchoRecomp.AppDir` (containing the `echo_recomp` host runtime, portable shared libraries, and generator scripts — **no game files**). If `appimagetool` is installed (or placed at `tools/linux/appimagetool-x86_64.AppImage`), it also outputs `build/dist/EchoRecomp-<version>-x86_64.AppImage`.
+
+### Option D: Command Line
 1. Fetch third-party shader recompiler dependencies:
    ```bash
    ./tools/setup.sh
