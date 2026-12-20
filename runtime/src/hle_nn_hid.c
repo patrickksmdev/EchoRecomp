@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 typedef struct {
     int64_t sampling_number;
@@ -70,6 +71,20 @@ static int32_t clamp_axis(int32_t v) {
     return v;
 }
 
+static void request_clean_exit(const char *reason) {
+    static int g_exiting = 0;
+    if (__atomic_test_and_set(&g_exiting, __ATOMIC_SEQ_CST)) {
+        return;
+    }
+    LOG("[echo-recomp] closing cleanly (%s)\n", reason);
+    if (g_pad) {
+        SDL_GameControllerClose(g_pad);
+        g_pad = NULL;
+    }
+    fflush(NULL);
+    _exit(0);
+}
+
 static void hid_poll_locked(void) {
     uint64_t t = now_ns();
     if (t - g_last_poll_ns < 4000000ull) return;
@@ -81,6 +96,14 @@ static void hid_poll_locked(void) {
     SDL_PumpEvents();
 
     SDL_Event ev;
+    if (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_QUIT, SDL_QUIT) > 0) {
+        request_clean_exit("SDL_QUIT");
+    }
+    while (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_WINDOWEVENT, SDL_WINDOWEVENT) > 0) {
+        if (ev.window.event == SDL_WINDOWEVENT_CLOSE) {
+            request_clean_exit("window close");
+        }
+    }
     while (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_CONTROLLERDEVICEADDED, SDL_CONTROLLERDEVICEREMAPPED) > 0) {
         if (ev.type == SDL_CONTROLLERDEVICEADDED || ev.type == SDL_CONTROLLERDEVICEREMOVED) {
             open_first_controller();
@@ -129,6 +152,10 @@ static void hid_poll_locked(void) {
 
     int numkeys = 0;
     const Uint8 *ks = SDL_GetKeyboardState(&numkeys);
+    if (ks && numkeys > SDL_SCANCODE_F4 && ks[SDL_SCANCODE_F4] &&
+        (ks[SDL_SCANCODE_LALT] || ks[SDL_SCANCODE_RALT])) {
+        request_clean_exit("Alt+F4");
+    }
     if (ks && numkeys > SDL_SCANCODE_ESCAPE) {
         if (ks[SDL_SCANCODE_RETURN] || ks[SDL_SCANCODE_Z] || ks[SDL_SCANCODE_SPACE]) btns |= (1ull << 0); /* A */
         if (ks[SDL_SCANCODE_BACKSPACE] || ks[SDL_SCANCODE_X] || ks[SDL_SCANCODE_ESCAPE]) btns |= (1ull << 1); /* B */

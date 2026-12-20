@@ -52,6 +52,10 @@ int main(int argc, char **argv) {
     sigaction(SIGBUS, &sa, NULL);
     sigaction(SIGABRT, &sa, NULL);
 
+    /* Prevent SDL2 from hijacking SIGINT/SIGTERM into SDL_QUIT events that
+     * would otherwise leave the window open until force-killed. */
+    setenv("SDL_NO_SIGNAL_HANDLERS", "1", 0);
+
     LOG("[echo-recomp] starting with game_dir=%s\n", game_dir);
     plat_reserve_guest();
     plat_commit(TLS_BASE, TLS_SIZE);
