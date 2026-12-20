@@ -110,6 +110,7 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Os 4 volumes 3D `32x32x32 0x29` de iluminação translúcida são limpos pelo compute shader `cs cad4324667a01828` (`dispatch 8 8 8`, `OpImageWrite`) — e potencialmente por `ClearTexture` — direto na textura 3D, sem atualizar `layer_proxies_[t]->tex.image`.
       - Com isso, os passes seguintes (`42ce840e669e685d` e `50fed508a48887d4`) desenhavam no proxy com `LOAD_OP_LOAD` + blend aditivo (`ONE + ONE`) e `copy_layers()` sobrescrevia a textura 3D com valores HDR acumulados infinitamente (saturando a espuma em `#FFFFFF` via `daa97725d78e0f20`).
       - Adicionada limpeza do `layer_proxy` em `clear_texture()` (`is_3d && level == 0`) e sync genérico `copy_layers(proxy, *b.tex, false)` em `dispatch()` após `vkCmdDispatch` para toda *storage image* 3D escrita com proxy ativo (sem hashes fixos). Validado pelo usuário: espuma branca **100% resolvida**.
+    - **Preparação para release `v0.2.0`:** atualizado `recomplauncher.json` (`EchoRecomp-v0.2.0-x86_64.AppImage`) e label do launcher (`v0.2.0`), com tag local `v0.2.0` criada.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
