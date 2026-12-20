@@ -1,12 +1,14 @@
 # echo-recomp — STATUS
 
-Atualizado em: 2026-12-19
+Atualizado em: 2026-12-20
 
 ## Visão geral
 Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v1.0.1).
 - Diretório do projeto: `/games/ffr-recomp/echo-recomp`
 - Binário: `/games/ffr-recomp/echo-recomp/build/echo_recomp`
-- **Regra:** nunca copiar/commitar arquivos do jogo (`/games/ffr-recomp/game`) no repositório.
+- **Regras:**
+  - Nunca copiar/commitar arquivos do jogo (`/games/ffr-recomp/game`) no repositório.
+  - **Sempre commitar** as alterações concluídas e **sempre atualizar** este `STATUS.md`.
 - Diagnósticos headless usam `SDL_VIDEODRIVER=dummy`, `NIER_DATA=/tmp/nvn_data`, `ECHO_AUTO_INPUT=1`, `ECHO_DIAG_SKIP=1`, `ECHO_TRACE_FRAME=ingame`.
 
 ## Estado atual
@@ -50,7 +52,15 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - **`nn::oe::GetProgramTotalActiveTime` (`runtime/src/hle_nn_os.c`):** implementado com `CLOCK_MONOTONIC` em nanossegundos — era o relógio de sincronização que travava os vídeos no frame #1 (tela roxa escura `RGB=(1, 0, 1)`).
    - **Ciclo de vida de `nn::os::ThreadType` + `MultiWait` (`runtime/src/hle_nn_os.c`):** corrigida a atualização do estado em `ThreadType + 0x40` (`1=Initialized`, `3=Started`, `4=Terminated`, `0=NotInitialized`), retorno imediato em `mw_wait_any_impl` quando `cnt == 0`, e *round-robin* no `WaitAny`. Sem o estado `3`, `~ManaSwitchDecoder()` pulava `SignalEvent(ev_stop)` e `WaitThread()`, deixando `ManaSwitchDecoderWatchThread` zumbis rodando no mesmo stack `sp` e corrompendo índices de buffer (travava a introdução após alguns segundos). Validado em headless por 120s (`pkt#3060`, saída limpa da thread, zero stalls/warns).
    - **Barras pretas horizontais nos personagens em batalha (`2ae95e0`):** `runtime/src/nnsdk/nvn/program.cpp` e `executor.cpp`. Tanto o prepass (`58542865a67c52f9`) quanto o Base Pass (`b4f4b997dd5d15f5`) usam `DepthReplacing` (`gl_FragDepth` via `OpFDiv`), oscilando ±1 ULP nos dois sentidos entre passes na GPU desktop. Aplicado viés relativo `1.00000203f` (com clamp `min(..., 1.0f)`) em `gl_FragDepth` nos fragment shaders multi-RT (`>= 2` saídas `Output`, preservando prepasses) e `EQUAL -> GEQUAL` nos passes multi-RT sem escrita de profundidade (desligável via `sin_bias_fragdepth`). Validado com `spirv-val` (`vulkan1.1`) e confirmado in-game.
-   - **Fogo quadriculado / fendas em labirinto:** `runtime/src/nnsdk/nvn/program.cpp`. Os shaders do fogo (`ec43bd071d361281` prepass e `249b43816e8bc739` base pass) quantizam as UVs com `floor(uv * N) + 0.5` antes de `OpImageSampleImplicitLod`. Nas bordas de célula, o quad 2×2 de fragmentos vê um salto enorme em `dFdx`/`dFdy` e seleciona mipmaps altos (mip 8–10) só nessa faixa de 2px, abrindo fendas horizontais e verticais. Trocado `OpImageSampleImplicitLod` por `OpImageSampleExplicitLod ... Lod 0.0` nos dois shaders (guardado por `sin_fix_fuego_lod`). Validado com `spirv-val` (`vulkan1.1`) e confirmado in-game.
+   - **Fogo quadriculado / fendas em labirinto (`38f3818` / `88e0ddf`):** `runtime/src/nnsdk/nvn/program.cpp`. Os shaders do fogo (`ec43bd071d361281` prepass, `249b43816e8bc739` base pass e variantes) quantizam as UVs com `floor(uv * N) + 0.5` antes de `OpImageSampleImplicitLod`. Trocado por `OpImageSampleExplicitLod ... Lod 0.0` (guardado por `sin_fix_fuego_lod`) e aplicado também nos caminhos async e warm pipeline (`88e0ddf`).
+   - **Fechamento limpo via `Alt+F4`, botão X, `SDL_QUIT` e `SIGINT`/`SIGTERM` (`90cb0f7`):** `runtime/src/hle_nn_hid.c` e `runtime/src/main.c`. Tratamento de `SDL_QUIT`, `SDL_WINDOWEVENT_CLOSE` e `Alt+F4` em `hid_poll_locked()` com `request_clean_exit()` (`fflush(NULL)` + `_exit(0)`), e `SDL_NO_SIGNAL_HANDLERS=1` em `main.c` para que `Ctrl+C`/`SIGTERM` encerrem diretamente.
+   - **Cores lavadas / duplo sRGB no KDE Wayland (`016d380`):** `runtime/src/nnsdk/nvn/window.cpp`. O loop de seleção de formato do swapchain não checava `colorSpace`, podendo escolher um `colorSpace` linear em vez de `VK_COLOR_SPACE_SRGB_NONLINEAR_KHR` e fazer o compositor aplicar `linear -> sRGB` uma segunda vez. Fixado para priorizar explicitamente `VK_FORMAT_R8G8B8A8_UNORM` + `VK_COLOR_SPACE_SRGB_NONLINEAR_KHR`.
+   - **Fullscreen borderless + resize do swapchain (`48a8eef`):** `runtime/src/hle_nn_vi.c`, `runtime/src/hle_nn_hid.c` e `runtime/src/nnsdk/nvn/window.cpp`. Toggle via `F11` / `Alt+Enter` (e `ECHO_FULLSCREEN=1`), ocultando cursor em tela cheia, reutilizando `w.surface` e recriando o `VkSwapchainKHR` ao redimensionar ou receber `VK_ERROR_OUT_OF_DATE_KHR`.
+   - **Crash ao invocar Esper / Bahamut (`6736e3b`):**
+     - `generated/main_1915.c`: adicionados labels e dispatch de entrada da jump table dividida `f_7106e1c970 -> f_7106e1c9d4` (`0x7106e1ca1c`, `0x7106e1ca48`, `0x7106e1ca84`, `0x7106e1cacc`).
+     - `runtime/src/nnsdk/nvn/program.cpp`: habilitadas tabelas de `c1` em `c1_allowed()` para os compute shaders `00e1432aa42c2650` e `60c9b226fe132a86`, corrigindo o GPU hang (`AMDGPU MODE1 reset`) ao invocar o Esper.
+   - **Fallback automático de `NIER_DATA` no Linux (`a57e686`):** `runtime/src/main.c`. Quando `NIER_DATA` não está definida, define automaticamente `$XDG_CACHE_HOME/echo-recomp` (ou `~/.cache/echo-recomp`, ou `./nvn_data`), evitando cair em `/sdcard/NieR` e eliminando piscadas causadas por recompilação de pipelines entre execuções.
+   - **Retângulos pretos no Bahamut + z-fighting no cenário (`e511aab`):** `runtime/src/nnsdk/nvn/objects.h`, `program.cpp` e `executor.cpp`. O `GEQUAL` + `+17 ULPs` em todos os shaders `DepthReplacing` multi-RT causava retângulos pretos nos quads sobrepostos do Bahamut, e `LEQUAL` global causava z-fighting no mapa. Restrito `EQUAL -> LEQUAL` + `-3 ULPs` (`0x3f7ffffdu`) exclusivamente ao Base Pass dos personagens/espers (`b4f4b997dd5d15f5`), mantendo o cenário em `EQUAL` puro.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
