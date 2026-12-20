@@ -486,6 +486,7 @@ static void *guest_thread_trampoline(void *arg) {
         gt->name[0] ? gt->name : "?", (unsigned long long)gt->entry, (unsigned long long)cpu.sp);
     rt_dispatch(&cpu);
     LOG("[thread] exited %s\n", gt->name[0] ? gt->name : "?");
+    if (gt->addr) ST8(gt->addr + 0x40, 4); /* Terminated */
     return NULL;
 }
 
@@ -522,6 +523,7 @@ HLE_FUNC("_ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_mi", hle_nn_os_c
     pthread_mutex_init(&gt->mtx, NULL);
     pthread_cond_init(&gt->cv, NULL);
     gt->created = (pthread_create(&gt->pt, NULL, guest_thread_trampoline, gt) == 0);
+    if (gt->created && addr) ST8(addr + 0x40, 1); /* Initialized */
     pthread_mutex_unlock(&g_thread_map_lock);
     c->x[0] = gt->created ? RES_OK : MAKE_RESULT(3, 8);
 }
@@ -529,6 +531,7 @@ HLE_FUNC("_ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_mi", hle_nn_os_c
 HLE_FUNC("_ZN2nn2os11StartThreadEPNS0_10ThreadTypeE", hle_nn_os_start_thread) {
     GuestThread *gt = find_thread(c->x[0]);
     if (gt) {
+        if (gt->addr) ST8(gt->addr + 0x40, 3); /* Started */
         pthread_mutex_lock(&gt->mtx);
         gt->started = true;
         pthread_cond_signal(&gt->cv);
@@ -545,7 +548,10 @@ HLE_FUNC("_ZN2nn2os10WaitThreadEPNS0_10ThreadTypeE", hle_nn_os_wait_thread) {
 }
 HLE_FUNC("_ZN2nn2os13DestroyThreadEPNS0_10ThreadTypeE", hle_nn_os_destroy_thread) {
     GuestThread *gt = find_thread(c->x[0]);
-    if (gt) gt->addr = 0;
+    if (gt) {
+        if (gt->addr) ST8(gt->addr + 0x40, 0); /* NotInitialized */
+        gt->addr = 0;
+    }
 }
 HLE_FUNC("_ZN2nn2os17GetThreadCoreMaskEPiPmPKNS0_10ThreadTypeE", hle_nn_os_get_core_mask) {
     if (c->x[0]) ST32(c->x[0], 0u);
@@ -782,7 +788,11 @@ static uint64_t mw_wait_any_impl(uint64_t mw_addr, int64_t timeout_ns) {
             memcpy(snap, mw->entries, (size_t)cnt * sizeof(MwEntry));
         }
         pthread_mutex_unlock(&g_mw_lock);
-        for (int i = 0; i < cnt; i++) {
+        if (cnt == 0) return 0;
+        static uint32_t rr = 0;
+        uint32_t start = cnt ? (__sync_fetch_and_add(&rr, 1u) % (uint32_t)cnt) : 0;
+        for (int k = 0; k < cnt; k++) {
+            int i = (int)((start + (uint32_t)k) % (uint32_t)cnt);
             if (!snap[i].ev) continue;
             GuestEvent *ev = get_or_create_event(snap[i].ev, false, false);
             pthread_mutex_lock(&ev->mtx);

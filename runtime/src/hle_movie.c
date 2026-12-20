@@ -20,7 +20,7 @@ extern void hle_os_signal_event_addr(uint64_t addr);
 
 #define MOVIE_FLAG_EOS      4u
 
-#define NUM_IN_BUFS         4
+#define NUM_IN_BUFS         8
 #define NUM_OUT_BUFS        8
 #define INITIAL_IN_CAP      (2u * 1024u * 1024u)
 
@@ -511,8 +511,8 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
             }
         }
         q_push(d->free_in, &d->free_in_tail, &d->free_in_cnt, NUM_IN_BUFS, idx);
-        ev_in = d->ev_input;
-        ev_out = got_out ? d->ev_output : 0;
+        ev_in = (d->free_in_cnt > 0) ? d->ev_input : 0;
+        ev_out = (d->ready_out_cnt > 0 || got_out) ? d->ev_output : 0;
         ev_fmt = fmt_changed ? d->ev_format : 0;
         pthread_mutex_unlock(&d->lock);
         if (ev_fmt) hle_os_signal_event_addr(ev_fmt);
@@ -594,9 +594,12 @@ int hle_movie_dispatch(uint64_t pc, Cpu *c) {
     case 0x71001247fcull: { // vt+0x78: ReleaseOutputBufferIndex(int index)
         int oi = (int)c->x[1];
         if (oi >= 0 && oi < NUM_OUT_BUFS) {
+            uint64_t ev_out = 0;
             pthread_mutex_lock(&d->lock);
             q_push(d->free_out, &d->free_out_tail, &d->free_out_cnt, NUM_OUT_BUFS, oi);
+            if (d->ready_out_cnt > 0) ev_out = d->ev_output;
             pthread_mutex_unlock(&d->lock);
+            if (ev_out) hle_os_signal_event_addr(ev_out);
         }
         c->x[0] = MOVIE_OK;
         return 1;
