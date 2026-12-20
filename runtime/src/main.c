@@ -1,6 +1,7 @@
 #include <execinfo.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "rt.h"
 
@@ -55,6 +56,28 @@ int main(int argc, char **argv) {
     /* Prevent SDL2 from hijacking SIGINT/SIGTERM into SDL_QUIT events that
      * would otherwise leave the window open until force-killed. */
     setenv("SDL_NO_SIGNAL_HANDLERS", "1", 0);
+
+    /* Default NIER_DATA to a writable Linux cache directory instead of /sdcard/NieR
+     * so spirv.bin and pipeline caches persist across runs without flicker. */
+    if (!getenv("NIER_DATA") || !getenv("NIER_DATA")[0]) {
+        const char *xdg = getenv("XDG_CACHE_HOME");
+        const char *home = getenv("HOME");
+        char data_dir[1024];
+        if (xdg && xdg[0]) {
+            mkdir(xdg, 0755);
+            snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", xdg);
+        } else if (home && home[0]) {
+            char cache_root[1024];
+            snprintf(cache_root, sizeof cache_root, "%s/.cache", home);
+            mkdir(cache_root, 0755);
+            snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", cache_root);
+        } else {
+            snprintf(data_dir, sizeof data_dir, "./nvn_data");
+        }
+        mkdir(data_dir, 0755);
+        setenv("NIER_DATA", data_dir, 1);
+        LOG("[echo-recomp] NIER_DATA not set; defaulting to %s\n", data_dir);
+    }
 
     LOG("[echo-recomp] starting with game_dir=%s\n", game_dir);
     plat_reserve_guest();
