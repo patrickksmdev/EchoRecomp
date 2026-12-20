@@ -64,24 +64,52 @@ int main(int argc, char **argv) {
     setenv("SDL_NO_SIGNAL_HANDLERS", "1", 0);
 
     /* Default NIER_DATA to a writable Linux XDG data directory instead of /sdcard/NieR
-     * so libecho_game.so, caches, and settings persist across runs. */
+     * so libecho_game.so, saves, mods, caches, and settings persist across runs.
+     * Respects an optional user-chosen path in $XDG_CONFIG_HOME/echo-recomp/data_dir.txt. */
     if (!getenv("NIER_DATA") || !getenv("NIER_DATA")[0]) {
+        const char *xdg_cfg = getenv("XDG_CONFIG_HOME");
         const char *xdg = getenv("XDG_DATA_HOME");
         const char *home = getenv("HOME");
         char data_dir[1024];
-        if (xdg && xdg[0]) {
-            mkdir(xdg, 0755);
-            snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", xdg);
+        data_dir[0] = '\0';
+
+        char cfg_path[1024];
+        if (xdg_cfg && xdg_cfg[0]) {
+            snprintf(cfg_path, sizeof cfg_path, "%s/echo-recomp/data_dir.txt", xdg_cfg);
         } else if (home && home[0]) {
-            char local_dir[1024];
-            char share_dir[1024];
-            snprintf(local_dir, sizeof local_dir, "%s/.local", home);
-            mkdir(local_dir, 0755);
-            snprintf(share_dir, sizeof share_dir, "%s/.local/share", home);
-            mkdir(share_dir, 0755);
-            snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", share_dir);
+            snprintf(cfg_path, sizeof cfg_path, "%s/.config/echo-recomp/data_dir.txt", home);
         } else {
-            snprintf(data_dir, sizeof data_dir, "./nvn_data");
+            cfg_path[0] = '\0';
+        }
+        if (cfg_path[0]) {
+            FILE *f = fopen(cfg_path, "rb");
+            if (f) {
+                if (fgets(data_dir, sizeof data_dir, f)) {
+                    size_t len = strlen(data_dir);
+                    while (len > 0 && (data_dir[len - 1] == '\n' || data_dir[len - 1] == '\r' ||
+                                       data_dir[len - 1] == ' ' || data_dir[len - 1] == '\t')) {
+                        data_dir[--len] = '\0';
+                    }
+                }
+                fclose(f);
+            }
+        }
+
+        if (!data_dir[0]) {
+            if (xdg && xdg[0]) {
+                mkdir(xdg, 0755);
+                snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", xdg);
+            } else if (home && home[0]) {
+                char local_dir[1024];
+                char share_dir[1024];
+                snprintf(local_dir, sizeof local_dir, "%s/.local", home);
+                mkdir(local_dir, 0755);
+                snprintf(share_dir, sizeof share_dir, "%s/.local/share", home);
+                mkdir(share_dir, 0755);
+                snprintf(data_dir, sizeof data_dir, "%s/echo-recomp", share_dir);
+            } else {
+                snprintf(data_dir, sizeof data_dir, "./nvn_data");
+            }
         }
         mkdir(data_dir, 0755);
         setenv("NIER_DATA", data_dir, 1);

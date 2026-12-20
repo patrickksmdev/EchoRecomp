@@ -79,7 +79,7 @@ With your extracted game placed at `../game/{exefs,romfs}`:
 ./build/echo_recomp
 ```
 
-Persistent data (game library, saves, mods, shader caches, and settings) is stored automatically in `$XDG_DATA_HOME/echo-recomp` (or `~/.local/share/echo-recomp`). You can override this with `NIER_DATA`.
+Persistent data (game library, saves, mods, shader caches, and settings) is stored automatically in `$XDG_DATA_HOME/echo-recomp` (or `~/.local/share/echo-recomp`). You can choose a custom install/data folder directly inside the launcher (**Game Files** → **Install / Data folder**, saved to `~/.config/echo-recomp/data_dir.txt`), or override it with `NIER_DATA`.
 
 ### Useful Environment Variables
 | Variable | Description |

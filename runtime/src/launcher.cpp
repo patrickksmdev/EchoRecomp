@@ -52,6 +52,38 @@ bool dir_ok(const std::string& p) {
     return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+std::string data_dir_config_path() {
+    const char* xdg_cfg = getenv("XDG_CONFIG_HOME");
+    const char* home = getenv("HOME");
+    if (xdg_cfg && xdg_cfg[0]) {
+        mkdir(xdg_cfg, 0755);
+        std::string dir = std::string(xdg_cfg) + "/echo-recomp";
+        mkdir(dir.c_str(), 0755);
+        return dir + "/data_dir.txt";
+    }
+    if (home && home[0]) {
+        std::string cfg = std::string(home) + "/.config";
+        mkdir(cfg.c_str(), 0755);
+        std::string dir = cfg + "/echo-recomp";
+        mkdir(dir.c_str(), 0755);
+        return dir + "/data_dir.txt";
+    }
+    return "";
+}
+
+void save_custom_data_dir(const std::string& path) {
+    if (path.empty()) return;
+    mkdir(path.c_str(), 0755);
+    setenv("NIER_DATA", path.c_str(), 1);
+    std::string cfg = data_dir_config_path();
+    if (cfg.empty()) return;
+    FILE* f = fopen(cfg.c_str(), "wb");
+    if (f) {
+        fprintf(f, "%s\n", path.c_str());
+        fclose(f);
+    }
+}
+
 std::string nier_data_dir() {
     const char* d = getenv("NIER_DATA");
     return (d && d[0]) ? std::string(d) : std::string(".");
@@ -135,11 +167,10 @@ LauncherPaths detect_paths() {
     return out;
 }
 
-std::string pick_directory_dialog() {
-    const char* cmds[] = {
-        "zenity --file-selection --directory --title='Choose Game Folder (with exefs and romfs)' 2>/dev/null",
-        "kdialog --getexistingdirectory . 'Choose Game Folder (with exefs and romfs)' 2>/dev/null",
-    };
+std::string pick_directory_dialog(const char* title = "Choose Folder") {
+    std::string zcmd = std::string("zenity --file-selection --directory --title='") + title + "' 2>/dev/null";
+    std::string kcmd = std::string("kdialog --getexistingdirectory . '") + title + "' 2>/dev/null";
+    const char* cmds[] = {zcmd.c_str(), kcmd.c_str()};
     for (const char* cmd : cmds) {
         FILE* fp = popen(cmd, "r");
         if (!fp) continue;
@@ -680,6 +711,8 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     LauncherPaths paths = detect_paths();
     char game_buf[1024];
     snprintf(game_buf, sizeof(game_buf), "%s", (initial_game_dir && initial_game_dir[0]) ? initial_game_dir : "../game");
+    char data_buf[1024];
+    snprintf(data_buf, sizeof(data_buf), "%s", nier_data_dir().c_str());
 
     bool has_gen = dir_ok(paths.work_root + "/generated") && file_ok(paths.work_root + "/generated/main_table.c");
     bool do_gen = !has_gen;
@@ -803,7 +836,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::End();
         } else if (page == Page::SETUP) {
             const float cw = std::clamp(W * 0.72f, 540.0f, 820.0f);
-            const float ch = show_details ? std::clamp(H * 0.82f, 440.0f, 560.0f) : std::clamp(H * 0.58f, 340.0f, 420.0f);
+            const float ch = show_details ? std::clamp(H * 0.86f, 490.0f, 610.0f) : std::clamp(H * 0.68f, 400.0f, 480.0f);
             ImGui::SetNextWindowPos(ImVec2(W * 0.5f, H * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
             ImGui::SetNextWindowSize(ImVec2(cw, ch), ImGuiCond_Always);
             ImGui::Begin("##setup_card", nullptr,
@@ -827,13 +860,34 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::PopItemWidth();
             ImGui::SameLine();
             if (ImGui::Button("Choose folder...", ImVec2(140.0f * scale, 0))) {
-                std::string picked = pick_directory_dialog();
+                std::string picked = pick_directory_dialog("Choose Game Folder (with exefs and romfs)");
                 if (!picked.empty()) snprintf(game_buf, sizeof(game_buf), "%s", picked.c_str());
             }
             ImGui::EndDisabled();
 
             ImGui::TextColored(game_ok ? ImVec4(0.32f, 0.85f, 0.56f, 1.0f) : ImVec4(0.96f, 0.74f, 0.32f, 1.0f),
                                "%s", val_msg.c_str());
+
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.72f, 0.77f, 0.86f, 1.0f),
+                               "Install / Data folder (compiled game, saves, mods, settings):");
+            ImGui::BeginDisabled(busy);
+            ImGui::PushItemWidth(-155.0f * scale);
+            if (ImGui::InputText("##data_dir", data_buf, sizeof(data_buf), ImGuiInputTextFlags_EnterReturnsTrue)) {
+                save_custom_data_dir(data_buf);
+                if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
+            }
+            ImGui::PopItemWidth();
+            ImGui::SameLine();
+            if (ImGui::Button("Choose...##data", ImVec2(140.0f * scale, 0))) {
+                std::string picked = pick_directory_dialog("Choose Install / Data Folder");
+                if (!picked.empty()) {
+                    snprintf(data_buf, sizeof(data_buf), "%s", picked.c_str());
+                    save_custom_data_dir(data_buf);
+                    if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
+                }
+            }
+            ImGui::EndDisabled();
 
             ImGui::Spacing();
             ImGui::Separator();
@@ -860,6 +914,8 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.07f, 0.05f, 1.0f));
             if (state.failed.load(std::memory_order_relaxed)) show_details = true;
             if (ImGui::Button(build_label, ImVec2(170.0f * scale, 40.0f * scale))) {
+                save_custom_data_dir(data_buf);
+                if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
                 show_details = false;
                 start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake);
             }
