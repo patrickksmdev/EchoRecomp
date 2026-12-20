@@ -153,8 +153,19 @@ bool create_swapchain(nvn::Window& w) {
     std::vector<VkSurfaceFormatKHR> formats(count);
     vkGetPhysicalDeviceSurfaceFormatsKHR(c->gpu, w.surface, &count, formats.data());
     VkSurfaceFormatKHR format = formats[0];
-    for (const VkSurfaceFormatKHR& f : formats)
-        if (f.format == VK_FORMAT_R8G8B8A8_UNORM) format = f;
+    bool found_srgb_nl = false;
+    for (const VkSurfaceFormatKHR& f : formats) {
+        NVN_LOG("surface format available: format=%d colorSpace=%d\n", static_cast<int>(f.format),
+                static_cast<int>(f.colorSpace));
+        if (f.format == VK_FORMAT_R8G8B8A8_UNORM && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            format = f;
+            found_srgb_nl = true;
+        } else if (!found_srgb_nl && f.format == VK_FORMAT_R8G8B8A8_UNORM) {
+            format = f;
+        }
+    }
+    NVN_LOG("surface format chosen: format=%d colorSpace=%d\n", static_cast<int>(format.format),
+            static_cast<int>(format.colorSpace));
 
     // La pantalla de la Flip es vertical de fábrica (1080x1920) y Android la usa girada: el surface
     // da el tamaño ya en horizontal (1920x1080) con una rotación de 90°. Pretransformar obligaría a
