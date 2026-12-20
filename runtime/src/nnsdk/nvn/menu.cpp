@@ -409,6 +409,12 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 set_flag_file("sin_fps", !show_fps);
             }
 
+            bool unlock_60fps = flag_exists("60fps");
+            if (ImGui::Checkbox("Unlock 60 FPS (interval 1)", &unlock_60fps)) {
+                set_flag_file("60fps", unlock_60fps);
+            }
+            ImGui::TextDisabled("Live toggle. Forces NVN present interval 1 (experimental).");
+
             ImGui::Spacing();
             int op_mode = g_op_mode.load(std::memory_order_relaxed);
             const char* modes[] = {"Handheld (720p target)", "Docked (1080p target)"};
