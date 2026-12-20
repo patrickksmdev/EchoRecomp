@@ -18,9 +18,22 @@ clone() {  # <folder> <repo> <tag>: shallow clone of a fixed version
 EDEN_COMMIT=060026dc2d1daa749cf0b39378f132f506cbfd93
 if [ ! -d "$TP/eden" ]; then
   git init -q "$TP/eden"
-  git -C "$TP/eden" remote add origin https://git.eden-emu.dev/eden-emu/eden.git
   git -C "$TP/eden" sparse-checkout set src/shader_recompiler src/common
-  git -C "$TP/eden" fetch -q --depth 1 --filter=blob:none origin "$EDEN_COMMIT"
+  fetched=0
+  for url in "https://git.eden-emu.dev/eden-emu/eden.git" "https://github.com/eden-emulator/mirror.git"; do
+    git -C "$TP/eden" remote remove origin 2>/dev/null || true
+    git -C "$TP/eden" remote add origin "$url"
+    if git -C "$TP/eden" fetch -q --depth 1 --filter=blob:none origin "$EDEN_COMMIT"; then
+      fetched=1
+      break
+    fi
+    echo "WARNING: failed to fetch Eden from $url, trying next mirror..."
+  done
+  if [ "$fetched" -ne 1 ]; then
+    echo "ERROR: failed to fetch Eden commit $EDEN_COMMIT from all mirrors"
+    rm -rf "$TP/eden"
+    exit 1
+  fi
   git -C "$TP/eden" checkout -q FETCH_HEAD
   for patch in "$ROOT"/tools/patches/eden-*.patch; do git -C "$TP/eden" apply "$patch"; done
 fi

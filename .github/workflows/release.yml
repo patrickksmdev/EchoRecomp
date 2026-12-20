@@ -31,6 +31,12 @@ jobs:
             libopus-dev zlib1g-dev appstream \
             python3 python3-venv python3-pip
 
+      - name: Cache third-party deps
+        uses: actions/cache@v4
+        with:
+          path: third_party
+          key: third-party-${{ hashFiles('tools/setup.sh', 'tools/patches/*.patch') }}
+
       - name: Fetch third-party shader recompiler deps
         run: ./tools/setup.sh
 
