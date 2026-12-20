@@ -106,8 +106,8 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Validado por screenshot (`media_1797788861553_f42822c3.jpg`): **todas as árvores** (próximas e pinheiros distantes), caverna, terreno, falésias, vila, moinho e personagem no mapa-múndi estão 100% limpos e fiéis ao Switch original!
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Glow/bloom HDR estourado (dois casos visuais restantes):**
-   - **Espuma da costa no mapa-múndi:** está branca estourada com bloom excessivo em comparação ao azul claro/branco suave do original.
-   - **Personagens e porta no Castelo de Grandshelt:** passaram a exibir brilho laranja/amarelo estourado (HDR/emissive) após o último teste — investigar se vem de `skip_bc_garbage` em alguma textura do castelo ou do mesmo bug de bloom/emissive da espuma e da caverna.
+   - **Espuma da costa no mapa-múndi:** **isolada 100%** ao pixel shader **`daa97725d78e0f20`** (`vs d105aa0f51a6d86a`, malha translúcida `108` índices, `b0 5/6/1/6`, `z=-90`). Ele lê `c2[0x178]` (`SceneDepth` `1040x584 0x35`), os 4 volumes 3D de iluminação translúcida `c2[0x180..0x198]` (`32x32x32 0x29`) e `c2[0x1c8]` (`256x256 0x41` GPU).
+   - **Personagens e porta no Castelo de Grandshelt:** brilho laranja/amarelo estourado (HDR/emissive). Testado com `sin_skip_bc_garbage` (comportamento de `aa917aa`) → brilho **continua**, provando que `06c7846` **não** causou regressão. Provavelmente é a mesma causa de HDR/emissive/bloom da espuma da costa (`daa97725d78e0f20`) e da entrada da caverna (ex.: volumes 3D de iluminação, auto-exposure ou bloom).
 2. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
 3. **Jump tables restantes (160/5.937):**

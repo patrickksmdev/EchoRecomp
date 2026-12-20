@@ -6793,7 +6793,7 @@ void Executor::copy_texture(const cmd::CopyTexture& c) {
     // p. ej. 32x64 l0..l6 -> 128x256 l2..l8), la memoria CPU de los mips 0..dl-1 suele ser basura reciclada del pool:
     // no se sube y se fija min_level = dl para muestrear solo los mips válidos copiados desde c.src (ahora con barrera).
     const bool skip_bc_garbage = dst_compressed && !was_gpu_written && !had_texel_writes && dl > 0 &&
-                                 dl < static_cast<uint32_t>(c.dst->desc.levels);
+                                 dl < static_cast<uint32_t>(c.dst->desc.levels) && !NVN_FLAG("sin_skip_bc_garbage");
     if (!was_gpu_written && c.dst->storage && !skip_bc_garbage &&
         (had_texel_writes || (partial_dst && c.dst->aspect == VK_IMAGE_ASPECT_COLOR_BIT)))
         upload(*c.dst);
