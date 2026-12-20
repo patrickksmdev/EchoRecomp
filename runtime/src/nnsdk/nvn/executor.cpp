@@ -2386,6 +2386,7 @@ private:
                                  // tenga render targets o texturas enteras (como antes)
     uint64_t prof_int_draws_ = 0;  // perfil (por frame): draws con la variante entera del pixel shader
     std::vector<uint64_t> no_depth_vs_;  // DEPURACIÓN: <datos>/sin_profundidad_vs
+    std::vector<uint64_t> hide_ps_;      // DEPURACIÓN: <datos>/ocultar_ps
     bool ubo_pad_off_ = false;   // interruptor sin_ubo_ceros: UBO más corto que lo que lee el shader, sin ceros detrás
     bool discard_skip_ = false;  // interruptor sin_descarte (read_flags): draws con el rasterizador descartado, fuera
     static constexpr uint64_t kMergeReadMax = 1ull << 20;  // unión por una lectura: hasta esto
@@ -4226,6 +4227,12 @@ void Executor::read_flags() {
         if (FILE* f = fopen((std::string(data ? data : ".") + "/sin_profundidad_vs").c_str(), "r")) {
             char line[64];
             while (fscanf(f, "%63s", line) == 1) no_depth_vs_.push_back(strtoull(line, nullptr, 16));
+            fclose(f);
+        }
+        hide_ps_.clear();
+        if (FILE* f = fopen((std::string(data ? data : ".") + "/ocultar_ps").c_str(), "r")) {
+            char line[64];
+            while (fscanf(f, "%63s", line) == 1) hide_ps_.push_back(strtoull(line, nullptr, 16));
             fclose(f);
         }
     }
@@ -9473,6 +9480,10 @@ void Executor::draw(const cmd::Draw& in) {
     const auto saved_depth = st_.depth_stencil;
     if (frame_ == trace_frame_ && traced_in_list("NIER_SIN_BLEND")) st_.color.blend_enable = 0;
     if (frame_ == trace_frame_ && traced_in_list("NIER_SIN_DEPTH")) st_.depth_stencil.depth_test = false;
+    if (!hide_ps_.empty()) {  // DEPURACIÓN: <datos>/ocultar_ps (huellas de pixel shader): omitir draw
+        const ProgramStage* fs = st_.stages[static_cast<int>(Stage::Fragment)];
+        if (fs && std::find(hide_ps_.begin(), hide_ps_.end(), fs->print) != hide_ps_.end()) return;
+    }
     if (!no_depth_vs_.empty()) {  // DEPURACIÓN: <datos>/sin_profundidad_vs (huellas de vertex shader): sin depth test
         const ProgramStage* v = st_.stages[static_cast<int>(Stage::Vertex)];
         if (v && std::find(no_depth_vs_.begin(), no_depth_vs_.end(), v->print) != no_depth_vs_.end())
@@ -9480,6 +9491,9 @@ void Executor::draw(const cmd::Draw& in) {
     }
     if (depth_lequal_ && st_.depth_stencil.depth_func == kDepthEqual) st_.depth_stencil.depth_func = kDepthLequal;
     if (depth_gequal_ && st_.depth_stencil.depth_func == kDepthEqual) st_.depth_stencil.depth_func = kDepthGequal;
+    if (st_.depth_stencil.depth_func == kDepthEqual && !st_.depth_stencil.depth_write && rp_color_count_ >= 2 &&
+        !NVN_FLAG("sin_bias_fragdepth"))
+        st_.depth_stencil.depth_func = kDepthGequal;
     VkPipeline p = pipeline(d, rp_, l, rp_color_count_, rp_samples_);
     st_.color.blend_enable = saved_blend;
     st_.depth_stencil = saved_depth;

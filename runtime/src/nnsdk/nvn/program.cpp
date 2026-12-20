@@ -493,7 +493,113 @@ bool translate_stage(nvn::ProgramStage& out, uint64_t previous_stores = ~0ull, i
         snprintf(name, sizeof name, "huella_%016llx", static_cast<unsigned long long>(print));
         dump_code(out.code, name);
         if (out.control) dump_code(reinterpret_cast<uint64_t>(out.control), std::string(name) + "_ctrl");
+        const char* data = getenv("NIER_DATA");
+        std::string spv_path = std::string(data ? data : "/sdcard/NieR") + "/shaders/" + name + ".spv";
+        if (FILE* f = fopen(spv_path.c_str(), "wb")) {
+            fwrite(out.shader.spirv.data(), sizeof(uint32_t), out.shader.spirv.size(), f);
+            fclose(f);
+        }
         NVN_LOG("shader %016llx (%s) volcado\n", static_cast<unsigned long long>(print), nvnshader::stage_name(out.shader.stage));
+    }
+    if (out.shader.stage == nvnshader::Stage::Fragment && !NVN_FLAG("sin_bias_fragdepth")) {
+        auto& w = out.shader.spirv;
+        if (w.size() >= 5 && w[0] == 0x07230203u) {
+            constexpr uint32_t kOpExtInstImport = 11, kOpExtInst = 12, kOpExecutionMode = 16, kOpTypeFloat = 22,
+                               kOpConstant = 43, kOpFunction = 54, kOpVariable = 59, kOpStore = 62, kOpDecorate = 71,
+                               kOpFMul = 133;
+            constexpr uint32_t kModeDepthReplacing = 12, kStorageOutput = 3, kDecBuiltIn = 11, kDecLocation = 30,
+                               kBuiltInFragDepth = 22, kGlslFMin = 37;
+            uint32_t glsl_id = 0, f32_id = 0, frag_depth_id = 0, existing_one_id = 0;
+            bool depth_replacing = false;
+            std::vector<uint32_t> loc_ids, output_ids;
+            size_t first_func = 0, const_insert = 0;
+            for (size_t k = 5; k < w.size();) {
+                const uint32_t cnt = w[k] >> 16, op = w[k] & 0xFFFFu;
+                if (!cnt || k + cnt > w.size()) break;
+                if (op == kOpFunction) {
+                    first_func = k;
+                    break;
+                }
+                if (op == kOpExtInstImport && cnt >= 3 && !glsl_id) {
+                    const char* name = reinterpret_cast<const char*>(&w[k + 2]);
+                    if (strncmp(name, "GLSL.std.450", 12) == 0) glsl_id = w[k + 1];
+                } else if (op == kOpExecutionMode && cnt >= 3 && w[k + 2] == kModeDepthReplacing) {
+                    depth_replacing = true;
+                } else if (op == kOpTypeFloat && cnt >= 3 && w[k + 2] == 32) {
+                    f32_id = w[k + 1];
+                } else if (op == kOpConstant && cnt == 4 && f32_id && w[k + 1] == f32_id && w[k + 3] == 0x3f800000u) {
+                    existing_one_id = w[k + 2];
+                } else if (op == kOpVariable && cnt >= 4 && w[k + 3] == kStorageOutput) {
+                    output_ids.push_back(w[k + 2]);
+                } else if (op == kOpDecorate && cnt >= 3) {
+                    if (w[k + 2] == kDecBuiltIn && cnt >= 4 && w[k + 3] == kBuiltInFragDepth) {
+                        frag_depth_id = w[k + 1];
+                    } else if (w[k + 2] == kDecLocation) {
+                        loc_ids.push_back(w[k + 1]);
+                    }
+                }
+                if (op == kOpVariable && !const_insert) const_insert = k;
+                k += cnt;
+            }
+            if (!const_insert) const_insert = first_func;
+            int out_locations = 0;
+            for (uint32_t id : output_ids) {
+                if (std::find(loc_ids.begin(), loc_ids.end(), id) != loc_ids.end()) out_locations++;
+            }
+            // Only patch multi-RT Base Pass shaders (>= 2 color outputs); Depth Prepass shaders only write FragColor0.
+            if (depth_replacing && frag_depth_id && f32_id && glsl_id && first_func && out_locations >= 2) {
+                uint32_t bound = w[3];
+                const uint32_t c_bias = bound++;
+                const uint32_t c_one = existing_one_id ? existing_one_id : bound++;
+                const uint32_t bias_bits = 0x3f800011u;  // 1.00000203f (~17 ULPs in reverse-Z)
+                const uint32_t one_bits = 0x3f800000u;   // 1.0f
+                std::vector<uint32_t> patched;
+                patched.reserve(w.size() + 32);
+                patched.insert(patched.end(), w.begin(), w.begin() + static_cast<std::ptrdiff_t>(const_insert));
+                patched.push_back((4u << 16) | kOpConstant);
+                patched.push_back(f32_id);
+                patched.push_back(c_bias);
+                patched.push_back(bias_bits);
+                if (!existing_one_id) {
+                    patched.push_back((4u << 16) | kOpConstant);
+                    patched.push_back(f32_id);
+                    patched.push_back(c_one);
+                    patched.push_back(one_bits);
+                }
+                patched.insert(patched.end(), w.begin() + static_cast<std::ptrdiff_t>(const_insert),
+                               w.begin() + static_cast<std::ptrdiff_t>(first_func));
+                for (size_t k = first_func; k < w.size();) {
+                    const uint32_t cnt = w[k] >> 16, op = w[k] & 0xFFFFu;
+                    if (!cnt || k + cnt > w.size()) break;
+                    if (op == kOpStore && cnt == 3 && w[k + 1] == frag_depth_id) {
+                        const uint32_t orig_val = w[k + 2];
+                        const uint32_t mul_id = bound++;
+                        const uint32_t clamped_id = bound++;
+                        patched.push_back((5u << 16) | kOpFMul);
+                        patched.push_back(f32_id);
+                        patched.push_back(mul_id);
+                        patched.push_back(orig_val);
+                        patched.push_back(c_bias);
+                        patched.push_back((7u << 16) | kOpExtInst);
+                        patched.push_back(f32_id);
+                        patched.push_back(clamped_id);
+                        patched.push_back(glsl_id);
+                        patched.push_back(kGlslFMin);
+                        patched.push_back(mul_id);
+                        patched.push_back(c_one);
+                        patched.push_back((3u << 16) | kOpStore);
+                        patched.push_back(frag_depth_id);
+                        patched.push_back(clamped_id);
+                    } else {
+                        patched.insert(patched.end(), w.begin() + static_cast<std::ptrdiff_t>(k),
+                                       w.begin() + static_cast<std::ptrdiff_t>(k + cnt));
+                    }
+                    k += cnt;
+                }
+                patched[3] = bound;
+                w = std::move(patched);
+            }
+        }
     }
     if (out.shader.has_brx) {  // para ampliar la lista de c1_allowed sin adivinar
         NVN_LOG("shader %016llx (%s) con switch: tablas de c1 %s\n", static_cast<unsigned long long>(print),
