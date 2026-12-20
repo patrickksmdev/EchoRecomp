@@ -1,0 +1,79 @@
+name: Build & Release AppImage
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label for the AppImage (e.g. v0.1.1)"
+        required: false
+        default: "dev"
+
+permissions:
+  contents: write
+
+jobs:
+  appimage-x86_64:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config git curl file ca-certificates \
+            libsdl2-dev libvulkan-dev \
+            libavcodec-dev libavutil-dev libswscale-dev \
+            libopus-dev zlib1g-dev \
+            python3 python3-venv python3-pip
+
+      - name: Fetch third-party shader recompiler deps
+        run: ./tools/setup.sh
+
+      - name: Fetch Dear ImGui
+        run: git clone --depth 1 https://github.com/ocornut/imgui.git third_party/imgui
+
+      - name: Install Python packages for AppImage bundling
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install unicorn capstone lz4
+
+      - name: Build host runtime (echo_recomp)
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build --target echo_recomp -j"$(nproc)"
+          ls -lh build/echo_recomp
+
+      - name: Package AppImage
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VERSION="${{ github.ref_name }}"
+          else
+            VERSION="${{ github.event.inputs.version || 'dev' }}"
+          fi
+          curl -fL -o tools/linux/appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x tools/linux/appimagetool-x86_64.AppImage
+          ./tools/linux/appimage.sh "$VERSION"
+          ls -lh build/dist/*.AppImage
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoRecomp-x86_64-AppImage
+          path: build/dist/*.AppImage
+
+      - name: Attach AppImage to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: build/dist/*.AppImage
