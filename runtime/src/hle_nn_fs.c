@@ -69,13 +69,30 @@ static int cmp_mod_entry(const void *a, const void *b) {
     return strcmp(((const ModEntry *)a)->name, ((const ModEntry *)b)->name);
 }
 
+static void get_saves_dir(char *out, size_t n) {
+    const char *data = getenv("NIER_DATA");
+    if (data && data[0]) {
+        mkdir(data, 0755);
+        snprintf(out, n, "%s/saves", data);
+    } else {
+        snprintf(out, n, "./saves");
+    }
+}
+
 static void scan_mods_locked(void) {
     const char *env_dir = getenv("ECHO_MODS_DIR");
     if (env_dir && env_dir[0]) {
         snprintf(g_mods_dir, sizeof g_mods_dir, "%s", env_dir);
     } else {
-        snprintf(g_mods_dir, sizeof g_mods_dir, "./mods");
+        const char *data = getenv("NIER_DATA");
+        if (data && data[0]) {
+            mkdir(data, 0755);
+            snprintf(g_mods_dir, sizeof g_mods_dir, "%s/mods", data);
+        } else {
+            snprintf(g_mods_dir, sizeof g_mods_dir, "./mods");
+        }
     }
+    mkdir(g_mods_dir, 0755);
 
     g_mod_count = 0;
     DIR *d = opendir(g_mods_dir);
@@ -215,7 +232,9 @@ static void map_fs_path(const char *guest_path, char *out, size_t n) {
     if (is_rom_path(guest_path, &rel)) {
         resolve_rom_path(rel, out, n, NULL);
     } else {
-        snprintf(out, n, "./saves/%s", rel);
+        char saves_dir[1024];
+        get_saves_dir(saves_dir, sizeof saves_dir);
+        snprintf(out, n, "%s/%s", saves_dir, rel);
     }
 }
 
@@ -233,11 +252,15 @@ HLE_FUNC("_ZN2nn2fs13UnmountMountEPKc", hle_fs_unmount_mount) { (void)c; }
 HLE_FUNC("_ZN2nn2fs7UnmountEPKc", hle_fs_unmount) { (void)c; }
 HLE_FUNC("_ZN2nn2fs6CommitEPKc", hle_fs_commit) { c->x[0] = RES_OK; }
 HLE_FUNC("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", hle_fs_ensure_save) {
-    mkdir("./saves", 0755);
+    char saves_dir[1024];
+    get_saves_dir(saves_dir, sizeof saves_dir);
+    mkdir(saves_dir, 0755);
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", hle_fs_mount_save) {
-    mkdir("./saves", 0755);
+    char saves_dir[1024];
+    get_saves_dir(saves_dir, sizeof saves_dir);
+    mkdir(saves_dir, 0755);
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", hle_fs_save_size) {

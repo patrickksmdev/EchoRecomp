@@ -762,7 +762,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::SetWindowFontScale(1.85f);
             ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "echo-recomp");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance  |  v0.1.0");
+            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.1.0");
             ImGui::Dummy(ImVec2(0, 28.0f * scale));
 
             if (menu_item_button("PLAY", true, ready && !busy, btn_w, btn_h)) {
@@ -814,8 +814,9 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::SetWindowFontScale(1.0f);
             ImGui::PushTextWrapPos(cw - 48.0f);
             ImGui::TextColored(ImVec4(0.72f, 0.77f, 0.86f, 1.0f),
-                               "Choose the folder that contains your game's exefs and romfs folders. "
-                               "This builds the game on your PC - it takes a few minutes and you only do it once.");
+                               "Choose the folder containing your extracted Final Fantasy Resonance v1.0.1 "
+                               "game files (exefs and romfs folders). This builds the game on your PC - it takes "
+                               "a few minutes and you only do it once.");
             ImGui::PopTextWrapPos();
             ImGui::Spacing();
 

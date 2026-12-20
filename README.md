@@ -79,14 +79,14 @@ With your extracted game placed at `../game/{exefs,romfs}`:
 ./build/echo_recomp
 ```
 
-Persistent data (game library, shader caches, and settings) is stored automatically in `$XDG_DATA_HOME/echo-recomp` (or `~/.local/share/echo-recomp`). You can override this with `NIER_DATA`.
+Persistent data (game library, saves, mods, shader caches, and settings) is stored automatically in `$XDG_DATA_HOME/echo-recomp` (or `~/.local/share/echo-recomp`). You can override this with `NIER_DATA`.
 
 ### Useful Environment Variables
 | Variable | Description |
 | --- | --- |
 | `NIER_DATA` | Directory for shader/pipeline caches, live flags, and `echo_settings.ini`. |
 | `ECHO_FULLSCREEN=0/1` | Override the saved fullscreen preference on launch. |
-| `ECHO_MODS_DIR` | Override the default `./mods` directory for LayeredFS mods. |
+| `ECHO_MODS_DIR` | Override the default `$NIER_DATA/mods` directory for LayeredFS mods. |
 
 ## Hotkeys & Overlay Menu
 
@@ -101,11 +101,11 @@ Persistent data (game library, shader caches, and settings) is stored automatica
 - **Video:** Borderless fullscreen, Window Resolution (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`), FPS counter, **Unlock 60 FPS (interval 1)**, and Console Mode (`Docked` / `Handheld`, applies on restart).
 - **Audio:** Master volume slider and mute toggle.
 - **Fixes:** Live toggles for the Character/Esper FragDepth bias fix (`sin_bias_fragdepth`) and Fire Explicit LOD 0.0 fix (`sin_fix_fuego_lod`).
-- **Mods:** View, enable/disable, and reload LayeredFS mods from `./mods/`.
+- **Mods:** View, enable/disable, and reload LayeredFS mods from `$NIER_DATA/mods/` (default: `~/.local/share/echo-recomp/mods/`).
 
 ## LayeredFS Mods
 
-Place each mod in its own folder under `./mods/` (either `./mods/<mod_name>/romfs/<relative_path>` or `./mods/<mod_name>/<relative_path>`). Mods are applied in alphabetical order (last mod wins on file conflicts), and directory listings are merged automatically.
+Place each mod in its own folder under `~/.local/share/echo-recomp/mods/` (either `<mod_name>/romfs/<relative_path>` or `<mod_name>/<relative_path>`). Mods are applied in alphabetical order (last mod wins on file conflicts), and directory listings are merged automatically.
 
 Enabled/disabled state is persisted in `$NIER_DATA/disabled_mods.txt` and can be managed from `F1` → **Mods**.
 
