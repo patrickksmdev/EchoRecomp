@@ -142,7 +142,7 @@ PresentThread g_present_thread;
 bool create_swapchain(nvn::Window& w) {
     nvn::VkContext* c = nvn::vk();
     if (!c) return false;
-    if (!SDL_Vulkan_CreateSurface(static_cast<SDL_Window*>(w.native_window), c->instance, &w.surface)) {
+    if (!w.surface && !SDL_Vulkan_CreateSurface(static_cast<SDL_Window*>(w.native_window), c->instance, &w.surface)) {
         NVN_LOG("SDL_Vulkan_CreateSurface: %s\n", SDL_GetError());
         return false;
     }
@@ -840,8 +840,41 @@ void nvn::present(Window& w, int index) {
     for (int k = 0; k < kPresentSlots; k++)
         if (&g_probes[k] == &probe || vkGetFenceStatus(c->device, g_presenter.slots[k].done) == VK_SUCCESS)
             check_probe(g_probes[k]);
+    if (w.native_window) {
+        int dw = 0, dh = 0;
+        SDL_Vulkan_GetDrawableSize(static_cast<SDL_Window*>(w.native_window), &dw, &dh);
+        if (dw > 0 && dh > 0 && (static_cast<uint32_t>(dw) != w.extent.width || static_cast<uint32_t>(dh) != w.extent.height)) {
+            g_present_thread.drain();
+            {
+                std::lock_guard queue_lock(nvn::vk_queue_mutex());
+                vkQueueWaitIdle(c->queue);
+            }
+            nvn::touch::reset();
+            if (w.swapchain) {
+                vkDestroySwapchainKHR(c->device, w.swapchain, nullptr);
+                w.swapchain = VK_NULL_HANDLE;
+            }
+            w.images.clear();
+            if (!create_swapchain(w)) return;
+        }
+    }
     uint32_t image = 0;
     VkResult r = vkAcquireNextImageKHR(c->device, w.swapchain, UINT64_MAX, slot.acquired, VK_NULL_HANDLE, &image);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+        g_present_thread.drain();
+        {
+            std::lock_guard queue_lock(nvn::vk_queue_mutex());
+            vkQueueWaitIdle(c->queue);
+        }
+        nvn::touch::reset();
+        if (w.swapchain) {
+            vkDestroySwapchainKHR(c->device, w.swapchain, nullptr);
+            w.swapchain = VK_NULL_HANDLE;
+        }
+        w.images.clear();
+        if (!create_swapchain(w)) return;
+        r = vkAcquireNextImageKHR(c->device, w.swapchain, UINT64_MAX, slot.acquired, VK_NULL_HANDLE, &image);
+    }
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
         NVN_LOG("vkAcquireNextImageKHR: %s\n", vk_result_name(r));
         return;  // el fence sigue señalado (se reinicia después): este contexto no se queda esperando para siempre

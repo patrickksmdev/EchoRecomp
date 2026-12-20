@@ -9,6 +9,23 @@ void hle_os_signal_event_ptr(uint64_t addr);
 
 static SDL_Window *g_window = NULL;
 
+SDL_Window *hle_vi_get_window(void) {
+    return g_window;
+}
+
+void hle_vi_toggle_fullscreen(void) {
+    if (!g_window) return;
+    Uint32 flags = SDL_GetWindowFlags(g_window);
+    int is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+    Uint32 next = is_fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (SDL_SetWindowFullscreen(g_window, next) == 0) {
+        SDL_ShowCursor(is_fs ? SDL_ENABLE : SDL_DISABLE);
+        LOG("[vi] fullscreen %s\n", is_fs ? "off" : "on");
+    } else {
+        LOG("[vi] SDL_SetWindowFullscreen failed: %s\n", SDL_GetError());
+    }
+}
+
 HLE_FUNC("_ZN2nn2vi10InitializeEv", hle_vi_init) {
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
         if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
@@ -76,11 +93,16 @@ HLE_FUNC("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7Display
 
 HLE_FUNC("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", hle_vi_create_layer) {
     if (!g_window) {
+        Uint32 wflags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
+        const char *fs_env = getenv("ECHO_FULLSCREEN");
+        int start_fs = (fs_env && fs_env[0] == '1');
+        if (start_fs) wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
         g_window = SDL_CreateWindow("echo-recomp",
                                     SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                     1280, 720,
-                                    SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
-        LOG("[vi] created SDL2 Vulkan window %p\n", (void *)g_window);
+                                    wflags);
+        if (start_fs && g_window) SDL_ShowCursor(SDL_DISABLE);
+        LOG("[vi] created SDL2 Vulkan window %p%s\n", (void *)g_window, start_fs ? " (fullscreen)" : "");
     }
     if (c->x[0]) ST64(c->x[0], 1);
     c->x[0] = RES_OK;

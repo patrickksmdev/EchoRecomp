@@ -71,6 +71,8 @@ static int32_t clamp_axis(int32_t v) {
     return v;
 }
 
+extern void hle_vi_toggle_fullscreen(void);
+
 static void request_clean_exit(const char *reason) {
     static int g_exiting = 0;
     if (__atomic_test_and_set(&g_exiting, __ATOMIC_SEQ_CST)) {
@@ -152,12 +154,24 @@ static void hid_poll_locked(void) {
 
     int numkeys = 0;
     const Uint8 *ks = SDL_GetKeyboardState(&numkeys);
-    if (ks && numkeys > SDL_SCANCODE_F4 && ks[SDL_SCANCODE_F4] &&
-        (ks[SDL_SCANCODE_LALT] || ks[SDL_SCANCODE_RALT])) {
+    int alt_held = 0;
+    int fs_combo = 0;
+    if (ks && numkeys > SDL_SCANCODE_RALT) {
+        alt_held = ks[SDL_SCANCODE_LALT] || ks[SDL_SCANCODE_RALT];
+    }
+    if (ks && numkeys > SDL_SCANCODE_F4 && ks[SDL_SCANCODE_F4] && alt_held) {
         request_clean_exit("Alt+F4");
     }
+    if (ks && numkeys > SDL_SCANCODE_F11) {
+        fs_combo = ks[SDL_SCANCODE_F11] || (alt_held && ks[SDL_SCANCODE_RETURN]);
+    }
+    static int prev_fs_combo = 0;
+    if (fs_combo && !prev_fs_combo) {
+        hle_vi_toggle_fullscreen();
+    }
+    prev_fs_combo = fs_combo;
     if (ks && numkeys > SDL_SCANCODE_ESCAPE) {
-        if (ks[SDL_SCANCODE_RETURN] || ks[SDL_SCANCODE_Z] || ks[SDL_SCANCODE_SPACE]) btns |= (1ull << 0); /* A */
+        if ((ks[SDL_SCANCODE_RETURN] && !alt_held) || ks[SDL_SCANCODE_Z] || ks[SDL_SCANCODE_SPACE]) btns |= (1ull << 0); /* A */
         if (ks[SDL_SCANCODE_BACKSPACE] || ks[SDL_SCANCODE_X] || ks[SDL_SCANCODE_ESCAPE]) btns |= (1ull << 1); /* B */
         if (ks[SDL_SCANCODE_C]) btns |= (1ull << 2); /* X */
         if (ks[SDL_SCANCODE_V]) btns |= (1ull << 3); /* Y */
