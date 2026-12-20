@@ -154,15 +154,24 @@ bool create_swapchain(nvn::Window& w) {
     std::vector<VkSurfaceFormatKHR> formats(count);
     vkGetPhysicalDeviceSurfaceFormatsKHR(c->gpu, w.surface, &count, formats.data());
     VkSurfaceFormatKHR format = formats[0];
-    bool found_srgb_nl = false;
+    int best_score = 0;
     for (const VkSurfaceFormatKHR& f : formats) {
         NVN_LOG("surface format available: format=%d colorSpace=%d\n", static_cast<int>(f.format),
                 static_cast<int>(f.colorSpace));
-        if (f.format == VK_FORMAT_R8G8B8A8_UNORM && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+        int score = 0;
+        const bool srgb_nl = (f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
+        if (f.format == VK_FORMAT_R8G8B8A8_UNORM && srgb_nl) {
+            score = 4;
+        } else if (f.format == VK_FORMAT_R8G8B8A8_UNORM) {
+            score = 3;
+        } else if (f.format == VK_FORMAT_B8G8R8A8_UNORM && srgb_nl) {
+            score = 2;
+        } else if (f.format == VK_FORMAT_B8G8R8A8_UNORM) {
+            score = 1;
+        }
+        if (score > best_score) {
             format = f;
-            found_srgb_nl = true;
-        } else if (!found_srgb_nl && f.format == VK_FORMAT_R8G8B8A8_UNORM) {
-            format = f;
+            best_score = score;
         }
     }
     NVN_LOG("surface format chosen: format=%d colorSpace=%d\n", static_cast<int>(format.format),

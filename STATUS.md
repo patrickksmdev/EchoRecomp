@@ -118,6 +118,10 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Renomeado `Unlock 60 FPS (interval 1)` → `Unlock 60 FPS` no overlay `F1` e `README.md`.
       - Removido aviso do bug da lua (`README.md` / `STATUS.md`).
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.1-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.1`.
+    - **Preparação para release `v0.2.2`:**
+      - `tools/linux/AppRun`: define `SDL_VIDEODRIVER=wayland` automaticamente quando `WAYLAND_DISPLAY` está presente (e `SDL_VIDEODRIVER` não foi definido), evitando que o `libSDL2` do Ubuntu 24.04 caia para X11/XWayland com swapchain `BGRA8_SRGB` (tela preta).
+      - `runtime/src/nnsdk/nvn/window.cpp`: fallback de formato de swapchain passou a preferir `VK_FORMAT_B8G8R8A8_UNORM` antes de `SRGB` quando `VK_FORMAT_R8G8B8A8_UNORM` não está disponível (X11).
+      - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.2-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.2`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
