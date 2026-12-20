@@ -116,6 +116,31 @@ int main(int argc, char **argv) {
         LOG("[echo-recomp] NIER_DATA not set; defaulting to %s\n", data_dir);
     }
 
+    /* Load saved game_dir from $NIER_DATA/game_dir.txt if no CLI arg was provided. */
+    static char saved_game_dir[1024];
+    if (!arg_game_dir) {
+        const char *nd = getenv("NIER_DATA");
+        if (nd && nd[0]) {
+            char gd_path[1100];
+            snprintf(gd_path, sizeof gd_path, "%s/game_dir.txt", nd);
+            FILE *gf = fopen(gd_path, "rb");
+            if (gf) {
+                if (fgets(saved_game_dir, sizeof saved_game_dir, gf)) {
+                    size_t len = strlen(saved_game_dir);
+                    while (len > 0 && (saved_game_dir[len - 1] == '\n' || saved_game_dir[len - 1] == '\r')) {
+                        saved_game_dir[--len] = '\0';
+                    }
+                    if (saved_game_dir[0]) {
+                        game_dir = saved_game_dir;
+                        g_game_dir = game_dir;
+                        snprintf(exefs, sizeof exefs, "%s/exefs", game_dir);
+                    }
+                }
+                fclose(gf);
+            }
+        }
+    }
+
     LOG("[echo-recomp] starting with game_dir=%s\n", game_dir);
 
     const char *sdl_vd = getenv("SDL_VIDEODRIVER");
@@ -123,10 +148,16 @@ int main(int argc, char **argv) {
                        (getenv("ECHO_AUTO_INPUT") && getenv("ECHO_AUTO_INPUT")[0] == '1') ||
                        (getenv("ECHO_NO_LAUNCHER") && getenv("ECHO_NO_LAUNCHER")[0] == '1');
 
-    if (force_launcher || (!gamelib_present(game_dir) && !is_headless)) {
-        const char *reason = gamelib_present(game_dir)
+    char main_nso_check[1100];
+    snprintf(main_nso_check, sizeof main_nso_check, "%s/main", exefs);
+    bool game_files_ok = (access(main_nso_check, R_OK) == 0);
+
+    if (force_launcher || ((!gamelib_present(game_dir) || !game_files_ok) && !is_headless)) {
+        const char *reason = force_launcher
                                  ? "Launcher opened with --launcher."
-                                 : "libecho_game.so not found. Build it from your extracted game files to play.";
+                                 : !gamelib_present(game_dir)
+                                       ? "libecho_game.so not found. Build it from your extracted game files to play."
+                                       : "Game folder not found. Please select your extracted game files.";
         if (!echo_run_launcher(game_dir, reason, selected_game_dir, sizeof selected_game_dir)) {
             LOG("[echo-recomp] launcher closed without starting game\n");
             return 0;

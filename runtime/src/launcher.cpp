@@ -89,6 +89,18 @@ std::string nier_data_dir() {
     return (d && d[0]) ? std::string(d) : std::string(".");
 }
 
+void save_game_dir(const std::string& path) {
+    if (path.empty()) return;
+    std::string dir = nier_data_dir();
+    mkdir(dir.c_str(), 0755);
+    std::string p = dir + "/game_dir.txt";
+    FILE* f = fopen(p.c_str(), "wb");
+    if (f) {
+        fprintf(f, "%s\n", path.c_str());
+        fclose(f);
+    }
+}
+
 bool flag_exists(const char* name) {
     return access((nier_data_dir() + "/" + name).c_str(), F_OK) == 0;
 }
@@ -915,6 +927,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             if (state.failed.load(std::memory_order_relaxed)) show_details = true;
             if (ImGui::Button(build_label, ImVec2(170.0f * scale, 40.0f * scale))) {
                 save_custom_data_dir(data_buf);
+                save_game_dir(game_buf);
                 if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
                 show_details = false;
                 start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake);
@@ -1080,6 +1093,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     SDL_DestroyWindow(win);
 
     if (play && out_game_dir && out_size > 0) {
+        save_game_dir(game_buf);
         snprintf(out_game_dir, out_size, "%s", game_buf);
     }
     return play;
