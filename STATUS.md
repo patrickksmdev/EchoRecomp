@@ -104,10 +104,11 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
     - **Fix final das árvores distantes e caverna (`skip_bc_garbage`):** `runtime/src/nnsdk/nvn/executor.cpp` (`copy_texture()`).
       - Com a barreira `aa917aa` garantindo `c.src` válido sem *data race*, reaplicado o descarte de upload de `c.dst` **somente** para texturas comprimidas (`dst_fmt->block > 1`) multi-mip cuja primeira `CopyTexture` começa em `dl > 0`, fixando `min_level = min_level_v1 = dl` (e reduzindo se `dl` menor for copiado depois).
       - Validado por screenshot (`media_1797788861553_f42822c3.jpg`): **todas as árvores** (próximas e pinheiros distantes), caverna, terreno, falésias, vila, moinho e personagem no mapa-múndi estão 100% limpos e fiéis ao Switch original!
+    - **Revertido `sampled_view()` (`2b28ab6`):** `runtime/src/nnsdk/nvn/executor.cpp`.
+      - Testar com `sin_imagen_bits` eliminou imediatamente o brilho laranja nos personagens e na porta do Castelo de Grandshelt (causado pela reinterpretação inteira de `0x3f`/`0x1`/`0x25` `390x5` em `sampled_view()`). Removido `sampled_view()`, mantendo `storage_view()`, a barreira `aa917aa` e o `skip_bc_garbage` `06c7846`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Glow/bloom HDR estourado (dois casos visuais restantes):**
-   - **Espuma da costa no mapa-múndi:** **isolada 100%** ao pixel shader **`daa97725d78e0f20`** (`vs d105aa0f51a6d86a`, malha translúcida `108` índices, `b0 5/6/1/6`, `z=-90`). Ele lê `c2[0x178]` (`SceneDepth` `1040x584 0x35`), os 4 volumes 3D de iluminação translúcida `c2[0x180..0x198]` (`32x32x32 0x29`) e `c2[0x1c8]` (`256x256 0x41` GPU).
-   - **Personagens e porta no Castelo de Grandshelt:** brilho laranja/amarelo estourado (HDR/emissive). Testado com `sin_skip_bc_garbage` (comportamento de `aa917aa`) → brilho **continua**, provando que `06c7846` **não** causou regressão. Provavelmente é a mesma causa de HDR/emissive/bloom da espuma da costa (`daa97725d78e0f20`) e da entrada da caverna (ex.: volumes 3D de iluminação, auto-exposure ou bloom).
+1. **Mapa do mundo — único bug visual restante (comparado ao Switch original):**
+   - **Espuma da costa:** está branca estourada com bloom excessivo em comparação ao azul claro/branco suave do original. **Isolada 100%** ao pixel shader **`daa97725d78e0f20`** (`vs d105aa0f51a6d86a`, malha translúcida `108` índices, `b0 5/6/1/6`, `z=-90`). Ele lê `c2[0x178]` (`SceneDepth` `1040x584 0x35`), os 4 volumes 3D de iluminação translúcida `c2[0x180..0x198]` (`32x32x32 0x29`) e `c2[0x1c0/0x1c8/0x1d0]`.
 2. **Triângulo rosa na lua (`f931_rt7.png` / `f4981_rt7.png`):**
    - Cobre o quadrante inferior direito do quad da lua (`vs=79f374e69d17a5fc`, `ps=b83955e541d018b5`).
 3. **Jump tables restantes (160/5.937):**

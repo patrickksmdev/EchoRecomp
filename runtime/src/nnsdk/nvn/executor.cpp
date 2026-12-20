@@ -1380,9 +1380,6 @@ private:
     // SULD.D/SUST.D, los bits tal cual) y, si la textura no es entera, la vista va con el formato entero de su tamaño
     // de texel (ver integer_bits_format).
     VkImageView storage_view(Texture* t, const TextureViewDesc& v, uint32_t texture_type, bool integer_bits = false);
-    // Vista muestreada: si el shader la declara entera (Resource::is_integer) sobre una textura no entera, reinterpreta
-    // los bits al formato entero del mismo tamaño (integer_bits_format).
-    VkImageView sampled_view(Texture& t, const TextureViewDesc& v, bool integer_bits);
     VkDescriptorSet descriptor_set(VkDescriptorSetLayout layout);
     // Bindless del juego (handles en sus uniform buffers). resolve_handle: una palabra como la lee la GPU (textura en los
     // 20 bits de abajo, sampler arriba) tras la máscara y el sampler fijo del shader. bindless_set: el set 1 de los arrays
@@ -7961,24 +7958,6 @@ static int integer_bits_format(const Texture& t, const TextureViewDesc& v) {
     }
 }
 
-VkImageView Executor::sampled_view(Texture& t, const TextureViewDesc& v, bool integer_bits) {
-    TextureViewDesc tv = v;
-    if (integer_bits && !NVN_FLAG("sin_imagen_bits"))
-        if (const int fmt = integer_bits_format(t, tv); fmt >= 0) {
-            tv.flags |= kViewFormat;
-            tv.format = fmt;
-            tv.flags &= ~kViewSwizzle;
-            static std::set<std::pair<int, int>> logged;  // (formato de la textura, formato de la vista)
-            if (logged.size() < 16 && logged.insert({t.desc.format, fmt}).second)
-                NVN_LOG("textura entera sobre textura 0x%x (%dx%d, flags 0x%x): vista 0x%x, los bits tal cual\n",
-                        t.desc.format, t.desc.width, t.desc.height, t.desc.flags, fmt);
-            if (frame_ == trace_frame_)
-                NVN_LOG("F   textura entera: textura 0x%x %dx%d storage %p -> vista 0x%x (bits tal cual)\n", t.desc.format,
-                        t.desc.width, t.desc.height, static_cast<void*>(t.storage), fmt);
-        }
-    return view(t, tv, false);
-}
-
 VkImageView Executor::storage_view(Texture* t, const TextureViewDesc& v, uint32_t texture_type, bool integer_bits) {
     // El tipo de vista tiene que ser el de la imagen del shader (Shader::TextureType: 1D, 1D array, 2D, 2D array, 3D,
     // cubo, array de cubos, buffer, rect), si es de la misma familia que la textura (un 2D puede verse como 2D array,
@@ -9856,7 +9835,7 @@ void Executor::draw(const cmd::Draw& in) {
         if (t == &dummy_ && frame_ == trace_frame_)  // DEPURACIÓN
             NVN_LOG("F textura sin resolver: c%u[0x%x] (%s)\n", b.r->cbuf_index, b.r->cbuf_offset,
                     b.tex ? "sin imagen" : "no está en el pool");
-        VkImageView iv = t == b.tex ? sampled_view(*t, b.view, b.r->is_integer) : dummy_view(b.r->texture_type);
+        VkImageView iv = t == b.tex ? view(*t, b.view, false) : dummy_view(b.r->texture_type);
         images.push_back({sampler(b.smp), iv, VK_IMAGE_LAYOUT_GENERAL});
         if (dynamic) {
             contents.push_back(reinterpret_cast<uint64_t>(iv));
@@ -11952,7 +11931,7 @@ void Executor::dispatch(const cmd::Dispatch& v) {
         const bool image = b.r->kind == Resource::Image;
         Texture* t = b.tex && b.tex->image ? b.tex : &dummy_;
         VkImageView iv = image ? storage_view(b.tex, b.view, b.r->texture_type, b.r->is_integer)
-                               : t == b.tex ? sampled_view(*t, b.view, b.r->is_integer) : dummy_view(b.r->texture_type);
+                               : t == b.tex ? view(*t, b.view, false) : dummy_view(b.r->texture_type);
         if (!iv) continue;  // imagen sin vista posible, ni la de reserva: sin escribir
         images.push_back({image ? VK_NULL_HANDLE : sampler(b.smp), iv, VK_IMAGE_LAYOUT_GENERAL});
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
