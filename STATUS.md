@@ -139,8 +139,11 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
 1. **Partes do corpo piscando em preto em batalha (em investigação):**
    - Vídeo `texture_flicking.webm` e trazas `f29401` / `f43501` em `/games/ffr-recomp/data/volcados/`: braço direito, perna direita e ombro do Esqueleto A, punho da espada do Esqueleto B e um recorte retangular no escudo da Charlotte (`x=969..993, y=476..500`) piscam em preto sólido binário (`2.739` px em `f43501` vs `231` px em `f29401`).
    - Assinatura exata no GBuffer: `rt10.rgb=(0,0,0)` (98,4%), `rt7.rgb=(0,0,0)` (98,2%), `rt9.rgb=(59,0,59)` (vs `(59,0,97)` nos ossos normais), `rt8.rgb=(4,128,159)` (vs `(7,128,168)`), `rt9.a=130` (`0.5098`, constante de `b4f4b997dd5d15f5`), `rt10.a=127/120`.
-   - Já descartados: `depth_func` (`EQUAL`, `LEQUAL`, `GEQUAL`, `ALWAYS`), magnitude do viés de `FragDepth` (`-3` e `-18 ULPs`), `async_loop`/`warm_up` sem `print`, `fs_tex2_168` (`0x27` já é `RGBA8_UINT`) e `0x9a -> R32UI` em `fs_tex2_1c8`.
-   - `b4f4b997.spvasm` e `58542865.spvasm` validados com `spirv-val` (`vulkan1.1`); `rt9.b` vem de `fs_tex2_1e8.g` (`256x2` `RGBA16F`) amostrada com `U = fs_tex2_1d8.g`.
+   - Já descartados: `depth_func` (`EQUAL`, `LEQUAL`, `GEQUAL`, `ALWAYS`), magnitude do viés de `FragDepth` (`-3` e `-18 ULPs`), `async_loop`/`warm_up` sem `print`, `fs_tex2_168` (`0x27` já é `RGBA8_UINT`), `0x9a -> R32UI` em `fs_tex2_1c8`, `ExplicitLod 0.0` em `b4f4b997`, `vs 34b7b972777e5500` (desmontado e limpo), `CopyTexture`/`WriteTexels` em `256x256`/`512x512` `lvls=1` (`NONE FOUND`), e `diag_raw_albedo` (`fs_tex2_1e0.rgb` direto continuou piscando preto).
+   - `diag_magenta` (`frag_color3.rgb = (1,0,1)`) eliminou o preto puro e virou `magenta claro ↔ magenta escuro` (confirmando que `fs_tex2_1e0`, `fs_tex2_1d8` e `fs_tex2_1d0` mudam juntos).
+   - `diag_uv` (`texture_flicking2.webm`): nenhum `(0,0)` ou `NaN` nos membros; porém o UV `(u, v)` inteiro de `SkB` cicla em loop de 4 etapas (`(224,82) → (237,190) → (172,192) → (177,94) → (224,82)`).
+   - O bug afeta múltiplos inimigos/aliados (esqueletos, soldados, Charlotte) e foi observado especificamente na cena do castelo em chamas.
+   - `b4f4b997.spvasm`, `58542865.spvasm` e `34b7b972.spvasm` validados com `spirv-val` (`vulkan1.1`); `rt9.b` vem de `fs_tex2_1e8.g` (`256x2` `RGBA16F`) amostrada com `U = fs_tex2_1d8.g`.
    - Cores/contraste pós-tonemap entre `rt22` e `rt_ventana` também estão mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
 2. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
