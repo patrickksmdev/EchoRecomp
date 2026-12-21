@@ -2688,6 +2688,7 @@ private:
     struct AsyncJob {
         uint64_t h = 0;
         PipelineRecord rec;  // la clave y las de la caché de SPIR-V de cada módulo
+        uint64_t print[kStages] = {};
         uint64_t inputs = 0;
         VkPipelineLayout layout = VK_NULL_HANDLE;  // los layouts y render passes del ejecutor no se destruyen
         VkRenderPass rp = VK_NULL_HANDLE;
@@ -8452,6 +8453,7 @@ VkPipeline Executor::pipeline(const cmd::Draw& d, VkRenderPass rp, Layout& l, ui
         modules[s] = v.module;
         rec.module[s] = v.cache_key;
         recordable &= (v.cache_key.a | v.cache_key.b) != 0;
+        if (st_.stages[s]->depth_replacing) recordable = false;
     }
     // El vertex shader escribe la capa (gl_Layer) y el Adreno no lo admite fuera del geometry shader: se añade el de paso
     // que tradujo con él (nvnshader::Translated::layer_gs; ver attachment_layers). Solo con triángulos y sin geometry
@@ -8484,6 +8486,8 @@ VkPipeline Executor::pipeline(const cmd::Draw& d, VkRenderPass rp, Layout& l, ui
         job.rec = rec;
         job.rec.kind = 0;
         job.rec.key = key;
+        for (int s = 0; s < kStages; s++)
+            job.print[s] = st_.stages[s] ? st_.stages[s]->print : 0;
         job.inputs = inputs;
         job.layout = l.pipeline;
         job.rp = rp;
@@ -9845,7 +9849,13 @@ void Executor::draw(const cmd::Draw& in) {
         if (t == &dummy_ && frame_ == trace_frame_)  // DEPURACIÓN
             NVN_LOG("F textura sin resolver: c%u[0x%x] (%s)\n", b.r->cbuf_index, b.r->cbuf_offset,
                     b.tex ? "sin imagen" : "no está en el pool");
-        VkImageView iv = t == b.tex ? view(*t, b.view, false) : dummy_view(b.r->texture_type);
+        TextureViewDesc sv = b.view;
+        if (t == b.tex && b.r->is_integer && t->desc.format == 0x9a && !NVN_FLAG("sin_imagen_bits")) {
+            sv.flags |= kViewFormat;
+            sv.format = 0x0b;  // R32UI: exact bits for BGRA8_UNORM (e.g. DBufferRenderMask OpImageFetch %u32x4)
+            sv.flags &= ~kViewSwizzle;
+        }
+        VkImageView iv = t == b.tex ? view(*t, sv, false) : dummy_view(b.r->texture_type);
         images.push_back({sampler(b.smp), iv, VK_IMAGE_LAYOUT_GENERAL});
         if (dynamic) {
             contents.push_back(reinterpret_cast<uint64_t>(iv));
@@ -12851,9 +12861,11 @@ void Executor::async_loop() {
         for (int s = 0; s < kStages && ok; s++) {
             if (!(job.rec.module[s].a | job.rec.module[s].b)) continue;
             nvnshader::Translated t;
-            ok = cached_translation(job.rec.module[s], t) && spirv_identity(t) != 0;
+            ok = cached_translation(job.rec.module[s], t);
             if (!ok) break;
-            nvn::patch_shader_spirv(t);
+            nvn::patch_shader_spirv(t, job.print[s]);
+            ok = spirv_identity(t) != 0;
+            if (!ok) break;
             VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
             info.codeSize = t.spirv.size() * sizeof(uint32_t);
             info.pCode = t.spirv.data();
@@ -13086,13 +13098,13 @@ void Executor::warm_up() {
         if (fresh) {
             nvnshader::Translated t;
             if (cached_translation(key, t)) {
+                nvn::patch_shader_spirv(t);
                 r.ok = true;
                 r.id = spirv_identity(t);
                 r.meta = t;
                 r.meta.spirv.clear();
                 r.meta.spirv.shrink_to_fit();
                 if (module) {
-                    nvn::patch_shader_spirv(t);
                     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
                     info.codeSize = t.spirv.size() * sizeof(uint32_t);
                     info.pCode = t.spirv.data();

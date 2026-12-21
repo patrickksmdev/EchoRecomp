@@ -128,10 +128,23 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - `tools/linux/appimage.sh` + `tools/linux/echo-recomp.appdata.xml`: alinhados nomes `.desktop`/`.appdata.xml` para `io.github.patrickksmdev.EchoRecomp`, eliminando warnings do `appimagetool`.
       - `runtime/src/nnsdk/nvn/executor.cpp`: corrigido warning `-Wdeprecated-volatile` no `crumb_map_`.
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.3-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.3`.
+    - **Consistência de `patch_shader_spirv` / `spirv_identity` em pipelines async e warm (`executor.cpp`, `menu.cpp`):**
+      - `AsyncJob` agora carrega `print[kStages]` para que `async_loop()` passe `job.print[s]` a `nvn::patch_shader_spirv(t, job.print[s])` (antes ia `print = 0`, pulando o patch de `0xb4f4b997dd5d15f5` em pipelines assíncronos).
+      - `spirv_identity(t)` movido para **depois** de `patch_shader_spirv(...)` em `async_loop()` e `warm_up()`.
+      - Pipelines com `depth_replacing` marcados com `recordable = false` para não gravar/recarregar versão sem patch no `pipelines_estado.bin`.
+      - Tooltip de `sin_bias_fragdepth` em `menu.cpp` atualizado para indicar que o viés de shader recomenda reinício.
+    - **Reinterpretação `R32UI` restrita a `0x9a` (`BGRA8_UNORM`) inteiro em draws (`executor.cpp`):**
+      - `b4f4b997dd5d15f5` faz `OpImageFetch %u32x4` em `fs_tex2_1c8` (`DBufferRenderMask`, `0x9a`). Aplicada vista `0x0b` (`R32UI`) exclusivamente quando `b.r->is_integer && t->desc.format == 0x9a && !NVN_FLAG("sin_imagen_bits")`, evitando a regressão laranja do castelo causada por `0x3f`/`0x1`/`0x25` (`247f32b`).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Jump tables restantes (160/5.937):**
+1. **Partes do corpo piscando em preto em batalha (em investigação):**
+   - Vídeo `texture_flicking.webm` e trazas `f29401` / `f43501` em `/games/ffr-recomp/data/volcados/`: braço direito, perna direita e ombro do Esqueleto A, punho da espada do Esqueleto B e um recorte retangular no escudo da Charlotte (`x=969..993, y=476..500`) piscam em preto sólido binário (`2.739` px em `f43501` vs `231` px em `f29401`).
+   - Assinatura exata no GBuffer: `rt10.rgb=(0,0,0)` (98,4%), `rt7.rgb=(0,0,0)` (98,2%), `rt9.rgb=(59,0,59)` (vs `(59,0,97)` nos ossos normais), `rt8.rgb=(4,128,159)` (vs `(7,128,168)`), `rt9.a=130` (`0.5098`, constante de `b4f4b997dd5d15f5`), `rt10.a=127/120`.
+   - Já descartados: `depth_func` (`EQUAL`, `LEQUAL`, `GEQUAL`, `ALWAYS`), magnitude do viés de `FragDepth` (`-3` e `-18 ULPs`), `async_loop`/`warm_up` sem `print`, `fs_tex2_168` (`0x27` já é `RGBA8_UINT`) e `0x9a -> R32UI` em `fs_tex2_1c8`.
+   - `b4f4b997.spvasm` e `58542865.spvasm` validados com `spirv-val` (`vulkan1.1`); `rt9.b` vem de `fs_tex2_1e8.g` (`256x2` `RGBA16F`) amostrada com `U = fs_tex2_1d8.g`.
+   - Cores/contraste pós-tonemap entre `rt22` e `rt_ventana` também estão mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
+2. **Jump tables restantes (160/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
-2. **Limpeza de logs temporários:**
+3. **Limpeza de logs temporários:**
    - `generated/main_100.c`, `generated/main_1867.c`, e logs `[movie]` de `runtime/src/hle_movie.c` quando concluído.
 
 ## Comandos úteis

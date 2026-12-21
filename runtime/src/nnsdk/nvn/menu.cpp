@@ -445,7 +445,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             if (ImGui::Checkbox("Character/Esper FragDepth bias fix", &fragdepth_fix)) {
                 set_flag_file("sin_bias_fragdepth", !fragdepth_fix);
             }
-            ImGui::TextDisabled("Avoids black rectangles on characters/Bahamut (live).");
+            ImGui::TextDisabled("Avoids black rectangles on characters/Bahamut (restart recommended for shader bias).");
 
             ImGui::Spacing();
             bool fire_lod_fix = !flag_exists("sin_fix_fuego_lod");
