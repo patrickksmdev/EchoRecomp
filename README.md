@@ -2,8 +2,10 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) for *Final Fantasy Resonance* (UE5, Switch v1.0.1).
+Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) for *Final Fantasy Resonance* (USA, Europe) `[0100606026F12000][v65536]`, Switch v1.0.1 (UE5).
 
+> **Supported Version:** Currently, only *Final Fantasy Resonance* **(USA, Europe)** `[0100606026F12000][v65536]` (Switch **v1.0.1**) is supported. Other regions/versions (such as Asia or v1.0.0) are not supported yet.
+>
 > **Note:** This repository contains **no game code, keys, or assets**. You must provide your own legally extracted `exefs/` and `romfs/` directories outside the repository (default: `../game`).
 >
 > **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
