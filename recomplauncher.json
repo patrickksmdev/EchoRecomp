@@ -20,7 +20,7 @@
   ],
   "start": {
     "program": [
-      "EchoRecomp-v0.2.8-x86_64.AppImage",
+      "EchoRecomp-v0.3.0-x86_64.AppImage",
       "echo_recomp"
     ],
     "args": [
@@ -33,7 +33,7 @@
   },
   "prepare": {
     "program": [
-      "EchoRecomp-v0.2.8-x86_64.AppImage",
+      "EchoRecomp-v0.3.0-x86_64.AppImage",
       "echo_recomp"
     ],
     "args": [

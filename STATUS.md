@@ -165,6 +165,8 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Os shaders `DepthReplacing` de prepass (`58542865a67c52f9`) e base pass (`b4f4b997dd5d15f5`) — além de variantes usadas em ataques/skills — calculam `gl_FragDepth` com ordens de operações diferentes (`NoContraction` já presente), divergindo por ±1 ULP em GPUs desktop.
       - Fix: removido o override `EQUAL -> LEQUAL` em `executor.cpp` (mantendo **`depth_func = EQUAL` puro**) e substituído o bias assimétrico `OpFMul` em `program.cpp` por **quantização simétrica** de `gl_FragDepth` (`(bits + 512u) & 0xFFFFFC00u`, grade de 1024 ULPs) em **todos** os fragment shaders `DepthReplacing` (guardado por `sin_bias_fragdepth`).
       - Validado in-game pelo usuário: listras horizontais, piscar preto em partes e personagens/monstros pretos durante ataques e na skill do Guerreiro da Luz **100% resolvidos**.
+    - **Preparação para release `v0.3.0`:**
+      - Atualizado `recomplauncher.json` (`EchoRecomp-v0.3.0-x86_64.AppImage`), label do launcher e `README.md` para `v0.3.0`, com commit e tag `v0.3.0`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
 2. **Jump tables restantes (147/5.937):**
