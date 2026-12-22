@@ -618,10 +618,33 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
                 } else if (clean_entry_obj) {
                     clean_cmd = "rm -f '" + obj_dir + "/gamelib_entry.c.o' && ";
                 }
+                std::string tc_dir = wroot + "/toolchain";
+                std::string zig_dir = tc_dir + "/zig-0.17.0";
+                std::string zig_wrap = tc_dir + "/zig-cc";
+                std::string zig_url = "https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz";
+                std::string zig_sha = "1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026";
                 c4 = clean_cmd + "mkdir -p '" + nier_data_dir() + "' '" + obj_dir + "' && "
                      "ECHO_CC=$(command -v clang || command -v gcc || true); "
                      "if [ -z \"$ECHO_CC\" ]; then "
-                     "echo 'ERROR: No C compiler found. Please install clang or gcc to build libecho_game.so.' >&2; exit 1; fi && "
+                     "ZIG_DIR='" + zig_dir + "'; ZIG_WRAP='" + zig_wrap + "'; "
+                     "if [ ! -x \"$ZIG_DIR/zig\" ]; then "
+                     "echo '[cc] No system clang/gcc found; downloading portable Zig 0.17.0 compiler...'; "
+                     "mkdir -p '" + tc_dir + "' && "
+                     "DL='" + tc_dir + "/zig-x86_64-linux-0.17.0.tar.xz'; "
+                     "curl -fL --proto '=https' -o \"$DL.part\" '" + zig_url + "' && mv -f \"$DL.part\" \"$DL\" || exit 1; "
+                     "GOT=$(sha256sum \"$DL\" | cut -d' ' -f1); "
+                     "if [ \"$GOT\" != '" + zig_sha + "' ]; then "
+                     "rm -f \"$DL\"; echo 'ERROR: Zig archive sha256 mismatch' >&2; exit 1; fi; "
+                     "rm -rf '" + tc_dir + "/zig-x86_64-linux-0.17.0' \"$ZIG_DIR\" && "
+                     "tar -xJf \"$DL\" -C '" + tc_dir + "' && mv '" + tc_dir + "/zig-x86_64-linux-0.17.0' \"$ZIG_DIR\" && rm -f \"$DL\" || exit 1; "
+                     "for d in \"$ZIG_DIR/lib/libc/include\"/*; do case \"$(basename \"$d\")\" in *linux*|*glibc*) ;; *) rm -rf \"$d\" ;; esac; done; "
+                     "for d in \"$ZIG_DIR/lib/libc\"/*; do case \"$(basename \"$d\")\" in include|glibc) ;; *) rm -rf \"$d\" ;; esac; done; "
+                     "rm -rf \"$ZIG_DIR/lib/libcxx\" \"$ZIG_DIR/lib/libcxxabi\" \"$ZIG_DIR/lib/libtsan\" \"$ZIG_DIR/lib/docs\" \"$ZIG_DIR/doc\"; "
+                     "fi && "
+                     "printf '#!/bin/sh\\nHERE=$(dirname \"$0\")\\nexport ZIG_GLOBAL_CACHE_DIR=\"$HERE/cache\"\\nexport ZIG_LOCAL_CACHE_DIR=\"$HERE/cache\"\\nexec \"$HERE/zig-0.17.0/zig\" cc \"$@\"\\n' > \"$ZIG_WRAP\" && "
+                     "chmod +x \"$ZIG_WRAP\" && "
+                     "ECHO_CC=\"$ZIG_WRAP\"; "
+                     "fi && "
                      "export ECHO_CC ECHO_INC_DIR='" + inc_dir + "' ECHO_OBJ_DIR='" + obj_dir + "' && "
                      "printf '%s\\0' '" + gen_dir + "'/*.c '" + entry_c + "' | "
                      "xargs -0 -P $(nproc) -n 1 sh -c 'base=$(basename \"$1\"); out=\"$ECHO_OBJ_DIR/$base.o\"; "
@@ -1078,7 +1101,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::SetWindowFontScale(1.85f);
             ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "echo-recomp");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.2.5");
+            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.2.6");
             ImGui::Dummy(ImVec2(0, 28.0f * scale));
 
             if (menu_item_button("PLAY", true, ready && !busy, btn_w, btn_h)) {

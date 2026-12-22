@@ -10,7 +10,7 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 >
 > **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
 
-## Current Status (`v0.2.5`)
+## Current Status (`v0.2.6`)
 
 - **Playable past the tutorial**, tested on the world map and in the first dungeon (Earth Shrine) on Linux x86-64 (Wayland / X11 + Vulkan).
 - **Audio:** Full 5.1 → stereo SDL2 audio output (`nn::audio::AudioOut`).

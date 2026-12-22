@@ -145,6 +145,9 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - `runtime/src/launcher.cpp`: adicionada mensagem de erro explícita quando nem `clang` nem `gcc` é encontrado no sistema (comum no SteamOS).
       - `README.md`: documentado suporte oficial atual apenas para *Final Fantasy Resonance* (USA, Europe) `[0100606026F12000][v65536]` (Switch v1.0.1).
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.5-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.5`.
+    - **Preparação para release `v0.2.6`:**
+      - `runtime/src/launcher.cpp`: adicionado download automático sob demanda do **Zig `0.17.0` portátil** (SHA-256 verificado) em `<wroot>/toolchain/zig-0.17.0` com wrapper `toolchain/zig-cc` quando nem `clang` nem `gcc` é encontrado no sistema — resolve a compilação de `libecho_game.so` no SteamOS/distros imutáveis sem `sudo` e sem aumentar o tamanho do AppImage.
+      - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.6-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.6`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Partes do corpo piscando em preto em batalha (em investigação):**
    - Vídeo `texture_flicking.webm` e trazas `f29401` / `f43501` em `/games/ffr-recomp/data/volcados/`: braço direito, perna direita e ombro do Esqueleto A, punho da espada do Esqueleto B e um recorte retangular no escudo da Charlotte (`x=969..993, y=476..500`) piscam em preto sólido binário (`2.739` px em `f43501` vs `231` px em `f29401`).
