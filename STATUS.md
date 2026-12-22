@@ -9,6 +9,7 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
 - **Regras:**
   - Nunca copiar/commitar arquivos do jogo (`/games/ffr-recomp/game`) no repositório.
   - **Sempre commitar** as alterações concluídas e **sempre atualizar** este `STATUS.md`.
+  - **Nunca editar manualmente arquivos C em `generated/`** — qualquer correção de jump table/code-gen deve ser feita nos scripts em `tools/` (`gen.py`, `fix_jumptables.py`, etc.) para que tanto a build local quanto o AppImage recebam o fix.
 - Diagnósticos headless usam `SDL_VIDEODRIVER=dummy`, `NIER_DATA=/tmp/nvn_data`, `ECHO_AUTO_INPUT=1`, `ECHO_DIAG_SKIP=1`, `ECHO_TRACE_FRAME=ingame`.
 
 ## Estado atual
