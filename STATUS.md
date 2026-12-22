@@ -168,8 +168,11 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
     - **Preparação para release `v0.3.0`:**
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.3.0-x86_64.AppImage`), label do launcher e `README.md` para `v0.3.0`, com commit e tag `v0.3.0`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
-2. **Jump tables restantes (147/5.937):**
+1. **Listras pequenas no Esper Bahamut (após `v0.3.0` / `81c65c9`):**
+   - Com a quantização simétrica de `gl_FragDepth` em `1024 ULPs` (`(bits + 512u) & 0xFFFFFC00u`) e `depth_func = EQUAL` puro, personagens/monstros/ataques/skill do Guerreiro da Luz ficaram 100% resolvidos, mas o Bahamut ainda exibe algumas listras pequenas (alguns pixels cruzando a fronteira de `1024 ULPs` entre prepass e base pass).
+   - Próximo passo: testar aumentar a grade simétrica em `runtime/src/nnsdk/nvn/program.cpp` (ex.: `4096 ULPs` = `(bits + 2048u) & 0xFFFFF000u`) mantendo `EQUAL` puro e validar sem z-fighting no cenário; aproveitar para atualizar a descrição desatualizada do toggle `sin_bias_fragdepth` na aba **Fixes** de `runtime/src/nnsdk/nvn/menu.cpp`.
+2. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
+3. **Jump tables restantes (147/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.790/5.937 (97,5%)** dos sites `goto L_dispatch;`.
 3. **Limpeza de logs temporários:**
    - `generated/main_100.c`, `generated/main_1867.c`, e logs `[movie]` de `runtime/src/hle_movie.c` quando concluído.
