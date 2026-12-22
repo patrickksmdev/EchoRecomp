@@ -160,18 +160,13 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Trocado `mv -f "$f" "$dst"` por `cp -f "$f" "$dst"` (mantendo `generated_tmp/` íntegro até o `rm -rf` final).
     - **Preparação para release `v0.2.8`:**
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.8-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.8`, com commit e tag `v0.2.8`.
+    - **Fix definitivo do piscar preto em personagens/monstros, listras horizontais e ataques (`program.cpp`, `executor.cpp`):**
+      - Diagnóstico por downgrade/isolamento até `v0.1.1` (`932af2c`) e testes A/B em `nvn::patch_shader_spirv`: **não** era regressão dos fixes do mapa-múndi; o bug vinha do override `EQUAL -> LEQUAL`/`GEQUAL` em `b4f4b997dd5d15f5` (qualquer relaxamento de `EQUAL`, mesmo sem `OpFMul`, permite que geometria sobreposta sobrescreva o GBuffer e pisque partes em preto).
+      - Os shaders `DepthReplacing` de prepass (`58542865a67c52f9`) e base pass (`b4f4b997dd5d15f5`) — além de variantes usadas em ataques/skills — calculam `gl_FragDepth` com ordens de operações diferentes (`NoContraction` já presente), divergindo por ±1 ULP em GPUs desktop.
+      - Fix: removido o override `EQUAL -> LEQUAL` em `executor.cpp` (mantendo **`depth_func = EQUAL` puro**) e substituído o bias assimétrico `OpFMul` em `program.cpp` por **quantização simétrica** de `gl_FragDepth` (`(bits + 512u) & 0xFFFFFC00u`, grade de 1024 ULPs) em **todos** os fragment shaders `DepthReplacing` (guardado por `sin_bias_fragdepth`).
+      - Validado in-game pelo usuário: listras horizontais, piscar preto em partes e personagens/monstros pretos durante ataques e na skill do Guerreiro da Luz **100% resolvidos**.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Partes do corpo piscando em preto em batalha (em investigação):**
-   - Vídeo `texture_flicking.webm` e trazas `f29401` / `f43501` em `/games/ffr-recomp/data/volcados/`: braço direito, perna direita e ombro do Esqueleto A, punho da espada do Esqueleto B e um recorte retangular no escudo da Charlotte (`x=969..993, y=476..500`) piscam em preto sólido binário (`2.739` px em `f43501` vs `231` px em `f29401`).
-   - Assinatura exata no GBuffer: `rt10.rgb=(0,0,0)` (98,4%), `rt7.rgb=(0,0,0)` (98,2%), `rt9.rgb=(59,0,59)` (vs `(59,0,97)` nos ossos normais), `rt8.rgb=(4,128,159)` (vs `(7,128,168)`), `rt9.a=130` (`0.5098`, constante de `b4f4b997dd5d15f5`), `rt10.a=127/120`.
-   - Já descartados: `depth_func` (`EQUAL`, `LEQUAL`, `GEQUAL`, `ALWAYS`), magnitude do viés de `FragDepth` (`-3` e `-18 ULPs`), `async_loop`/`warm_up` sem `print`, `fs_tex2_168` (`0x27` já é `RGBA8_UINT`), `0x9a -> R32UI` em `fs_tex2_1c8`, `ExplicitLod 0.0` em `b4f4b997`, `vs 34b7b972777e5500` (desmontado e limpo), `CopyTexture`/`WriteTexels` em `256x256`/`512x512` `lvls=1` (`NONE FOUND`), e `diag_raw_albedo` (`fs_tex2_1e0.rgb` direto continuou piscando preto).
-   - `diag_magenta` (`frag_color3.rgb = (1,0,1)`) eliminou o preto puro e virou `magenta claro ↔ magenta escuro` (confirmando que `fs_tex2_1e0`, `fs_tex2_1d8` e `fs_tex2_1d0` mudam juntos).
-   - `diag_uv` (`texture_flicking2.webm`): nenhum `(0,0)` ou `NaN` nos membros; porém o UV `(u, v)` inteiro de `SkB` cicla em loop de 4 etapas (`(224,82) → (237,190) → (172,192) → (177,94) → (224,82)`).
-   - `diag_dump_tex`: todos os 8 atlas `1e0`/`1d8` dumpados da VRAM (Charlotte `512x512`, Rain `512x1024`, Lasswell `512x1024`, Bola de fogo `256x256`) estão **100% íntegros e sem recortes pretos**.
-   - Próximo passo em nova sessão: comparar o cálculo de UV/sampler/bindings entre `58542865.spvasm` (Prepass) e `b4f4b997.spvasm` (Base Pass) — e verificar o handle/UBO `c5` ligado em `b4f4b997` no momento exato do piscar.
-   - O bug afeta múltiplos inimigos/aliados (esqueletos, soldados, Charlotte) e foi observado especificamente na cena do castelo em chamas.
-   - `b4f4b997.spvasm`, `58542865.spvasm` e `34b7b972.spvasm` validados com `spirv-val` (`vulkan1.1`); `rt9.b` vem de `fs_tex2_1e8.g` (`256x2` `RGBA16F`) amostrada com `U = fs_tex2_1d8.g`.
-   - Cores/contraste pós-tonemap entre `rt22` e `rt_ventana` também estão mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
+1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
 2. **Jump tables restantes (147/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.790/5.937 (97,5%)** dos sites `goto L_dispatch;`.
 3. **Limpeza de logs temporários:**

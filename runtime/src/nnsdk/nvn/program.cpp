@@ -1232,18 +1232,18 @@ bool nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
         }
     }
 
-    // 2. Multi-RT Base Pass shaders using DepthReplacing (gl_FragDepth / Pixel Depth Offset) can diverge by +/-1 ULP
-    // in both directions vs Depth Prepass on desktop Vulkan drivers. Multiply gl_FragDepth by 1.00000203f (clamped to
-    // 1.0f) and pair with EQUAL -> GEQUAL in executor.cpp (guarded by sin_bias_fragdepth).
+    // 2. DepthReplacing (gl_FragDepth / Pixel Depth Offset) prepass and base pass shaders can compute gl_FragDepth
+    // with different operation orders (e.g. 58542865a67c52f9 vs b4f4b997dd5d15f5, and attack/motion variants).
+    // Relaxing EQUAL to GEQUAL/LEQUAL allows overlapping parts to overwrite the GBuffer and flicker black. Instead,
+    // keep depth_func=EQUAL pure and snap gl_FragDepth identically across all DepthReplacing fragment shaders
+    // (guarded by sin_bias_fragdepth).
     if (!NVN_FLAG("sin_bias_fragdepth")) {
-        constexpr uint32_t kOpExtInstImport = 11, kOpExtInst = 12, kOpExecutionMode = 16, kOpTypeFloat = 22,
-                           kOpConstant = 43, kOpFunction = 54, kOpVariable = 59, kOpStore = 62, kOpDecorate = 71,
-                           kOpFMul = 133;
-        constexpr uint32_t kModeDepthReplacing = 12, kStorageOutput = 3, kDecBuiltIn = 11, kDecLocation = 30,
-                           kBuiltInFragDepth = 22, kGlslFMin = 37;
-        uint32_t glsl_id = 0, f32_id = 0, frag_depth_id = 0, existing_one_id = 0;
+        constexpr uint32_t kOpExecutionMode = 16, kOpTypeInt = 21, kOpTypeFloat = 22, kOpConstant = 43,
+                           kOpFunction = 54, kOpVariable = 59, kOpStore = 62, kOpDecorate = 71, kOpBitcast = 124,
+                           kOpIAdd = 128, kOpBitwiseAnd = 199;
+        constexpr uint32_t kModeDepthReplacing = 12, kDecBuiltIn = 11, kBuiltInFragDepth = 22;
+        uint32_t f32_id = 0, u32_id = 0, frag_depth_id = 0;
         bool depth_replacing = false;
-        std::vector<uint32_t> loc_ids, output_ids;
         size_t first_func = 0, const_insert = 0;
         for (size_t k = 5; k < w.size();) {
             const uint32_t cnt = w[k] >> 16, op = w[k] & 0xFFFFu;
@@ -1252,52 +1252,34 @@ bool nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
                 first_func = k;
                 break;
             }
-            if (op == kOpExtInstImport && cnt >= 3 && !glsl_id) {
-                const char* name = reinterpret_cast<const char*>(&w[k + 2]);
-                if (strncmp(name, "GLSL.std.450", 12) == 0) glsl_id = w[k + 1];
-            } else if (op == kOpExecutionMode && cnt >= 3 && w[k + 2] == kModeDepthReplacing) {
+            if (op == kOpExecutionMode && cnt >= 3 && w[k + 2] == kModeDepthReplacing) {
                 depth_replacing = true;
             } else if (op == kOpTypeFloat && cnt >= 3 && w[k + 2] == 32) {
                 f32_id = w[k + 1];
-            } else if (op == kOpConstant && cnt == 4 && f32_id && w[k + 1] == f32_id && w[k + 3] == 0x3f800000u) {
-                existing_one_id = w[k + 2];
-            } else if (op == kOpVariable && cnt >= 4 && w[k + 3] == kStorageOutput) {
-                output_ids.push_back(w[k + 2]);
-            } else if (op == kOpDecorate && cnt >= 3) {
-                if (w[k + 2] == kDecBuiltIn && cnt >= 4 && w[k + 3] == kBuiltInFragDepth) {
-                    frag_depth_id = w[k + 1];
-                } else if (w[k + 2] == kDecLocation) {
-                    loc_ids.push_back(w[k + 1]);
-                }
+            } else if (op == kOpTypeInt && cnt >= 4 && w[k + 2] == 32 && w[k + 3] == 0) {
+                u32_id = w[k + 1];
+            } else if (op == kOpDecorate && cnt >= 4 && w[k + 2] == kDecBuiltIn && w[k + 3] == kBuiltInFragDepth) {
+                frag_depth_id = w[k + 1];
             }
             if (op == kOpVariable && !const_insert) const_insert = k;
             k += cnt;
         }
         if (!const_insert) const_insert = first_func;
-        int out_locations = 0;
-        for (uint32_t id : output_ids) {
-            if (std::find(loc_ids.begin(), loc_ids.end(), id) != loc_ids.end()) out_locations++;
-        }
-        if (depth_replacing && frag_depth_id && f32_id && glsl_id && first_func && out_locations >= 2 &&
-            print == 0xb4f4b997dd5d15f5ull) {
+        if (depth_replacing && frag_depth_id && f32_id && u32_id && first_func) {
             uint32_t bound = w[3];
-            const uint32_t c_bias = bound++;
-            const uint32_t c_one = existing_one_id ? existing_one_id : bound++;
-            const uint32_t bias_bits = 0x3f7ffffdu;  // 0.99999964f (~-3 ULPs in reverse-Z, paired with EQUAL -> LEQUAL)
-            const uint32_t one_bits = 0x3f800000u;   // 1.0f
+            const uint32_t c_round = bound++;
+            const uint32_t c_mask = bound++;
             std::vector<uint32_t> patched;
             patched.reserve(w.size() + 32);
             patched.insert(patched.end(), w.begin(), w.begin() + static_cast<std::ptrdiff_t>(const_insert));
             patched.push_back((4u << 16) | kOpConstant);
-            patched.push_back(f32_id);
-            patched.push_back(c_bias);
-            patched.push_back(bias_bits);
-            if (!existing_one_id) {
-                patched.push_back((4u << 16) | kOpConstant);
-                patched.push_back(f32_id);
-                patched.push_back(c_one);
-                patched.push_back(one_bits);
-            }
+            patched.push_back(u32_id);
+            patched.push_back(c_round);
+            patched.push_back(512u);  // half of 1024 ULPs
+            patched.push_back((4u << 16) | kOpConstant);
+            patched.push_back(u32_id);
+            patched.push_back(c_mask);
+            patched.push_back(0xFFFFFC00u);  // snap to 1024-ULP grid identically in prepass & base pass
             patched.insert(patched.end(), w.begin() + static_cast<std::ptrdiff_t>(const_insert),
                            w.begin() + static_cast<std::ptrdiff_t>(first_func));
             for (size_t k = first_func; k < w.size();) {
@@ -1305,23 +1287,31 @@ bool nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
                 if (!cnt || k + cnt > w.size()) break;
                 if (op == kOpStore && cnt == 3 && w[k + 1] == frag_depth_id) {
                     const uint32_t orig_val = w[k + 2];
-                    const uint32_t mul_id = bound++;
-                    const uint32_t clamped_id = bound++;
-                    patched.push_back((5u << 16) | kOpFMul);
-                    patched.push_back(f32_id);
-                    patched.push_back(mul_id);
+                    const uint32_t bits_id = bound++;
+                    const uint32_t add_id = bound++;
+                    const uint32_t mask_id = bound++;
+                    const uint32_t snapped_id = bound++;
+                    patched.push_back((4u << 16) | kOpBitcast);
+                    patched.push_back(u32_id);
+                    patched.push_back(bits_id);
                     patched.push_back(orig_val);
-                    patched.push_back(c_bias);
-                    patched.push_back((7u << 16) | kOpExtInst);
+                    patched.push_back((5u << 16) | kOpIAdd);
+                    patched.push_back(u32_id);
+                    patched.push_back(add_id);
+                    patched.push_back(bits_id);
+                    patched.push_back(c_round);
+                    patched.push_back((5u << 16) | kOpBitwiseAnd);
+                    patched.push_back(u32_id);
+                    patched.push_back(mask_id);
+                    patched.push_back(add_id);
+                    patched.push_back(c_mask);
+                    patched.push_back((4u << 16) | kOpBitcast);
                     patched.push_back(f32_id);
-                    patched.push_back(clamped_id);
-                    patched.push_back(glsl_id);
-                    patched.push_back(kGlslFMin);
-                    patched.push_back(mul_id);
-                    patched.push_back(c_one);
+                    patched.push_back(snapped_id);
+                    patched.push_back(mask_id);
                     patched.push_back((3u << 16) | kOpStore);
                     patched.push_back(frag_depth_id);
-                    patched.push_back(clamped_id);
+                    patched.push_back(snapped_id);
                 } else {
                     patched.insert(patched.end(), w.begin() + static_cast<std::ptrdiff_t>(k),
                                    w.begin() + static_cast<std::ptrdiff_t>(k + cnt));
