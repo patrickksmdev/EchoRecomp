@@ -7820,14 +7820,14 @@ VkBufferView Executor::texel_binding(Stage s, const ProgramStage& ps, const Reso
         const VkFormat bound = format;
         if (r.is_integer) {
             switch (format) {
-                case VK_FORMAT_R8_UNORM: case VK_FORMAT_R8_SINT: format = VK_FORMAT_R8_UINT; break;
-                case VK_FORMAT_R16_UNORM: case VK_FORMAT_R16_SINT: case VK_FORMAT_R16_SFLOAT: format = VK_FORMAT_R16_UINT; break;
+                case VK_FORMAT_R8_SINT: format = VK_FORMAT_R8_UINT; break;
+                case VK_FORMAT_R16_SINT: format = VK_FORMAT_R16_UINT; break;
                 case VK_FORMAT_R32_SINT: case VK_FORMAT_R32_SFLOAT: format = VK_FORMAT_R32_UINT; break;
-                case VK_FORMAT_R8G8_UNORM: case VK_FORMAT_R8G8_SINT: format = VK_FORMAT_R8G8_UINT; break;
-                case VK_FORMAT_R16G16_UNORM: case VK_FORMAT_R16G16_SINT: case VK_FORMAT_R16G16_SFLOAT: format = VK_FORMAT_R16G16_UINT; break;
+                case VK_FORMAT_R8G8_SINT: format = VK_FORMAT_R8G8_UINT; break;
+                case VK_FORMAT_R16G16_SINT: format = VK_FORMAT_R16G16_UINT; break;
                 case VK_FORMAT_R32G32_SINT: case VK_FORMAT_R32G32_SFLOAT: format = VK_FORMAT_R32G32_UINT; break;
-                case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SINT: format = VK_FORMAT_R8G8B8A8_UINT; break;
-                case VK_FORMAT_R16G16B16A16_UNORM: case VK_FORMAT_R16G16B16A16_SINT: case VK_FORMAT_R16G16B16A16_SFLOAT: format = VK_FORMAT_R16G16B16A16_UINT; break;
+                case VK_FORMAT_R8G8B8A8_SINT: format = VK_FORMAT_R8G8B8A8_UINT; break;
+                case VK_FORMAT_R16G16B16A16_SINT: format = VK_FORMAT_R16G16B16A16_UINT; break;
                 case VK_FORMAT_R32G32B32A32_SINT: case VK_FORMAT_R32G32B32A32_SFLOAT: format = VK_FORMAT_R32G32B32A32_UINT; break;
                 default: break;
             }

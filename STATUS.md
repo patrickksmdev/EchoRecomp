@@ -167,6 +167,10 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Validado in-game pelo usuário: listras horizontais, piscar preto em partes e personagens/monstros pretos durante ataques e na skill do Guerreiro da Luz **100% resolvidos**.
     - **Preparação para release `v0.3.0`:**
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.3.0-x86_64.AppImage`), label do launcher e `README.md` para `v0.3.0`, com commit e tag `v0.3.0`.
+    - **Fix das plantas pretas e flores sumidas em Grandport (`runtime/src/nnsdk/nvn/executor.cpp`):**
+      - Diagnóstico por bisect entre `v0.1.1` (`932af2c`) e `main`: `v0.1.1`, `2c91655` e `868f49e` normais; `dc3529b`, `v0.2.2` e `main` bugados.
+      - Teste A/B em `dc3529b` via flags temporárias (`sin_drop_4a8` vs `sin_coerce_unorm`) isolou a **coerção de texel buffers `UNORM`/`16-bit SFLOAT` → `UINT`** em `texel_binding()` como causa raiz — o `drop_overlays()` de `cs 4a8fd44bc135f16a` (fix real do acúmulo de indirect draws no mapa-múndi) não afetou Grandport.
+      - Revertida a coerção `UNORM`/`16-bit SFLOAT` → `UINT` em `texel_binding()` (mantendo `SINT`/`32-bit SFLOAT` → `UINT` e `drop_overlays` de `4a8fd44bc135f16a`, além dos fixes das árvores e espuma branca). Validado pelo usuário: plantas e flores em Grandport **corrigidas** sem quebrar o mapa-múndi.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Listras pequenas no Esper Bahamut (após `v0.3.0` / `81c65c9`):**
    - Com a quantização simétrica de `gl_FragDepth` em `1024 ULPs` (`(bits + 512u) & 0xFFFFFC00u`) e `depth_func = EQUAL` puro, personagens/monstros/ataques/skill do Guerreiro da Luz ficaram 100% resolvidos, mas o Bahamut ainda exibe algumas listras pequenas (alguns pixels cruzando a fronteira de `1024 ULPs` entre prepass e base pass).
