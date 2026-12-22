@@ -148,6 +148,10 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
     - **Preparação para release `v0.2.6`:**
       - `runtime/src/launcher.cpp`: adicionado download automático sob demanda do **Zig `0.17.0` portátil** (SHA-256 verificado) em `<wroot>/toolchain/zig-0.17.0` com wrapper `toolchain/zig-cc` quando nem `clang` nem `gcc` é encontrado no sistema — resolve a compilação de `libecho_game.so` no SteamOS/distros imutáveis sem `sudo` e sem aumentar o tamanho do AppImage.
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.6-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.6`.
+    - **Crash na Resonance Skill do Guerreiro da Luz / Esper via AppImage (`rt_dispatch: unknown target 0x7106e1ca84`):**
+      - `tools/fix_jumptables.py`: adicionado `parse_ubfm_bound()` em `find_bound()` para reconhecer limites de índice via `LSR` / `UBFX` (`UBFM` com `imms >= immr`).
+      - **Causa raiz:** o fix anterior do Bahamut (`6736e3b`) só havia sido aplicado manualmente em `generated/main_1915.c` (que não é versionado no git). Ao gerar `libecho_game.so` pelo AppImage, `fix_jumptables.py` não resolvia `f_7106e1c970 -> f_7106e1c9d4` porque o limite do índice (`0..63`) vinha de `LSR w12, w13, #26` (`UBFM`).
+      - Com `parse_ubfm_bound()`, `fix_jumptables.py` passou de `5.777/5.937` para **`5.790/5.937 (97,5%)`** (13 novas jump tables, 77 alvos externos), incluindo exatamente `['0x7106e1c9d4', '0x7106e1ca1c', '0x7106e1ca48', '0x7106e1ca84', '0x7106e1cacc']`. Como `compute_build_stamp()` já inclui `tools/fix_jumptables.py` no hash `gen=`, o launcher detectará automaticamente a atualização.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Partes do corpo piscando em preto em batalha (em investigação):**
    - Vídeo `texture_flicking.webm` e trazas `f29401` / `f43501` em `/games/ffr-recomp/data/volcados/`: braço direito, perna direita e ombro do Esqueleto A, punho da espada do Esqueleto B e um recorte retangular no escudo da Charlotte (`x=969..993, y=476..500`) piscam em preto sólido binário (`2.739` px em `f43501` vs `231` px em `f29401`).
@@ -160,8 +164,8 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
    - O bug afeta múltiplos inimigos/aliados (esqueletos, soldados, Charlotte) e foi observado especificamente na cena do castelo em chamas.
    - `b4f4b997.spvasm`, `58542865.spvasm` e `34b7b972.spvasm` validados com `spirv-val` (`vulkan1.1`); `rt9.b` vem de `fs_tex2_1e8.g` (`256x2` `RGBA16F`) amostrada com `U = fs_tex2_1d8.g`.
    - Cores/contraste pós-tonemap entre `rt22` e `rt_ventana` também estão mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
-2. **Jump tables restantes (160/5.937):**
-   - `tools/fix_jumptables.py` resolveu **5.777/5.937 (97,3%)** dos sites `goto L_dispatch;`.
+2. **Jump tables restantes (147/5.937):**
+   - `tools/fix_jumptables.py` resolveu **5.790/5.937 (97,5%)** dos sites `goto L_dispatch;`.
 3. **Limpeza de logs temporários:**
    - `generated/main_100.c`, `generated/main_1867.c`, e logs `[movie]` de `runtime/src/hle_movie.c` quando concluído.
 

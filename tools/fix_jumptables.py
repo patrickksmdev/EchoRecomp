@@ -213,6 +213,24 @@ def parse_and_imm_small_mask(w):
     return None
 
 
+def parse_ubfm_bound(w):
+    # UBFM 32/64-bit where result is strictly bounded to 0..(2^(width)-1):
+    #   LSR Wd, Wn, #shift  -> sf=0, N=0, imms=31, width = 32 - immr
+    #   LSR Xd, Xn, #shift  -> sf=1, N=1, imms=63, width = 64 - immr
+    #   UBFX Wd/Xd, #lsb, #w -> imms >= immr, width = imms - immr + 1
+    if (w & 0x7F800000) == 0x53000000:
+        sf = bits(w, 31, 1)
+        n = bits(w, 22, 1)
+        immr = bits(w, 16, 6)
+        imms = bits(w, 10, 6)
+        if (sf == 0 and n == 0) or (sf == 1 and n == 1):
+            if imms >= immr:
+                width = imms - immr + 1
+                if 1 <= width <= 10:  # count 2..1024
+                    return w & 31, (1 << width)
+    return None
+
+
 def resolve_reg_addr(b, fn_start, upto_pc, reg, callers, fn_end, max_depth=6):
     """Find constant address (ADRP+ADD or ADR) assigned to `reg` before `upto_pc`."""
     visited = set()
@@ -281,6 +299,9 @@ def find_bound(b, fn_start, upto_pc, idx_reg, br_pc, callers, fn_end, max_depth=
             am = parse_and_imm_small_mask(w)
             if am and am[0] == reg:
                 return am[1]
+            ub = parse_ubfm_bound(w)
+            if ub and ub[0] == reg:
+                return ub[1]
             # Look for cmp reg, #imm followed soon by b.hi / b.hs / b.ls / b.lo
             bc = parse_bcond(w, a)
             if bc and bc[0] in (8, 2, 9, 3):  # HI, HS, LS, LO
