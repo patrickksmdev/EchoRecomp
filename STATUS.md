@@ -135,6 +135,11 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Tooltip de `sin_bias_fragdepth` em `menu.cpp` atualizado para indicar que o viés de shader recomenda reinício.
     - **Reinterpretação `R32UI` restrita a `0x9a` (`BGRA8_UNORM`) inteiro em draws (`executor.cpp`):**
       - `b4f4b997dd5d15f5` faz `OpImageFetch %u32x4` em `fs_tex2_1c8` (`DBufferRenderMask`, `0x9a`). Aplicada vista `0x0b` (`R32UI`) exclusivamente quando `b.r->is_integer && t->desc.format == 0x9a && !NVN_FLAG("sin_imagen_bits")`, evitando a regressão laranja do castelo causada por `0x3f`/`0x1`/`0x25` (`247f32b`).
+    - **Preparação para release `v0.2.4`:**
+      - `tools/nso.py`: `import lz4.block` passou a ser opcional com fallback para descompressor LZ4 block em Python puro (`_lz4_block_decompress`), validado byte a byte contra `lz4.block` em `subsdk0` (`0x66c000`) e `main` (`0x9b54000`). Corrige `ModuleNotFoundError: No module named 'lz4._version'` no Steam Deck quando a versão do Python do sistema difere da versão usada no build do AppImage.
+      - `tools/linux/appimage.sh`: removido `lz4` da cópia para `usr/share/echo-recomp/pylibs` (mantendo apenas `unicorn` e `capstone`, que usam `ctypes` e são independentes da ABI do CPython).
+      - `.github/workflows/release.yml`: removido `lz4` do `pip install` na `.venv` de empacotamento.
+      - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.4-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.4`, com commit `e4d78a4` e tag `v0.2.4` enviados ao GitHub.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Partes do corpo piscando em preto em batalha (em investigação):**
    - Vídeo `texture_flicking.webm` e trazas `f29401` / `f43501` em `/games/ffr-recomp/data/volcados/`: braço direito, perna direita e ombro do Esqueleto A, punho da espada do Esqueleto B e um recorte retangular no escudo da Charlotte (`x=969..993, y=476..500`) piscam em preto sólido binário (`2.739` px em `f43501` vs `231` px em `f29401`).
