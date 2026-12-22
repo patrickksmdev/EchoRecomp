@@ -155,6 +155,9 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Com `parse_ubfm_bound()`, `fix_jumptables.py` passou de `5.777/5.937` para **`5.790/5.937 (97,5%)`** (13 novas jump tables, 77 alvos externos), incluindo exatamente `['0x7106e1c9d4', '0x7106e1ca1c', '0x7106e1ca48', '0x7106e1ca84', '0x7106e1cacc']`. Como `compute_build_stamp()` já inclui `tools/fix_jumptables.py` no hash `gen=`, o launcher detectará automaticamente a atualização.
     - **Preparação para release `v0.2.7`:**
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.7-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.7`, com commit e tag `v0.2.7`.
+    - **Bug crítico no sync incremental do launcher (`mv -f` apagando arquivos atualizados):**
+      - `runtime/src/launcher.cpp`: no sync de `generated_tmp/` → `generated/`, o primeiro loop usava `mv -f "$f" "$dst"` (removendo o arquivo de `generated_tmp/`), e o segundo loop apagava qualquer `generated/*.c` que não existisse em `generated_tmp/` — deletando **todos os arquivos atualizados** (ex.: `updated=8 removed=8`, incluindo `main_1915.c`) e seus `.o`, fazendo `libecho_game.so` ser linkado sem eles.
+      - Trocado `mv -f "$f" "$dst"` por `cp -f "$f" "$dst"` (mantendo `generated_tmp/` íntegro até o `rm -rf` final).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Partes do corpo piscando em preto em batalha (em investigação):**
    - Vídeo `texture_flicking.webm` e trazas `f29401` / `f43501` em `/games/ffr-recomp/data/volcados/`: braço direito, perna direita e ombro do Esqueleto A, punho da espada do Esqueleto B e um recorte retangular no escudo da Charlotte (`x=969..993, y=476..500`) piscam em preto sólido binário (`2.739` px em `f43501` vs `231` px em `f29401`).

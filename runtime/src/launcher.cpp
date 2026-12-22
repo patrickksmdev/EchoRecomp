@@ -584,7 +584,7 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
                 "  if [ -f \"$dst\" ] && cmp -s \"$f\" \"$dst\"; then "
                 "    kept=$((kept+1)); "
                 "  else "
-                "    mv -f \"$f\" \"$dst\"; changed=$((changed+1)); "
+                "    cp -f \"$f\" \"$dst\"; changed=$((changed+1)); "
                 "  fi; "
                 "done; "
                 "for dst in '" + gen_dir + "'/*.c; do "
