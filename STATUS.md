@@ -140,6 +140,11 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - `tools/linux/appimage.sh`: removido `lz4` da cópia para `usr/share/echo-recomp/pylibs` (mantendo apenas `unicorn` e `capstone`, que usam `ctypes` e são independentes da ABI do CPython).
       - `.github/workflows/release.yml`: removido `lz4` do `pip install` na `.venv` de empacotamento.
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.4-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.4`, com commit `e4d78a4` e tag `v0.2.4` enviados ao GitHub.
+    - **Preparação para release `v0.2.5`:**
+      - `runtime/src/launcher.cpp`: corrigido bug com caminhos contendo espaços (ex.: `Recomp Library`) na etapa de compilação de `libecho_game.so` (usando `ECHO_CC`, `ECHO_INC_DIR`, `ECHO_OBJ_DIR` exportados, `-I"$ECHO_INC_DIR"` com aspas e `printf '%s\0' ... | xargs -0 -n 1`).
+      - `runtime/src/launcher.cpp`: adicionada mensagem de erro explícita quando nem `clang` nem `gcc` é encontrado no sistema (comum no SteamOS).
+      - `README.md`: documentado suporte oficial atual apenas para *Final Fantasy Resonance* (USA, Europe) `[0100606026F12000][v65536]` (Switch v1.0.1).
+      - Atualizado `recomplauncher.json` (`EchoRecomp-v0.2.5-x86_64.AppImage`), label do launcher e `README.md` para `v0.2.5`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Partes do corpo piscando em preto em batalha (em investigação):**
    - Vídeo `texture_flicking.webm` e trazas `f29401` / `f43501` em `/games/ffr-recomp/data/volcados/`: braço direito, perna direita e ombro do Esqueleto A, punho da espada do Esqueleto B e um recorte retangular no escudo da Charlotte (`x=969..993, y=476..500`) piscam em preto sólido binário (`2.739` px em `f43501` vs `231` px em `f29401`).

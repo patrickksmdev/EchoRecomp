@@ -619,14 +619,18 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
                     clean_cmd = "rm -f '" + obj_dir + "/gamelib_entry.c.o' && ";
                 }
                 c4 = clean_cmd + "mkdir -p '" + nier_data_dir() + "' '" + obj_dir + "' && "
-                     "CC=$(command -v clang || command -v gcc) && "
-                     "CFLAGS='-O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
-                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable -I" + inc_dir + "' && "
-                     "ls '" + gen_dir + "'/*.c '" + entry_c + "' | "
-                     "xargs -P $(nproc) -I{} sh -c 'base=$(basename \"$1\"); out=\"" + obj_dir + "/$base.o\"; "
-                     "if [ ! \"$out\" -nt \"$1\" ]; then echo \"[cc] $base\"; '\"$CC\"' '\"$CFLAGS\"' -c \"$1\" -o \"$out\" || exit 255; fi' _ {} && "
+                     "ECHO_CC=$(command -v clang || command -v gcc || true); "
+                     "if [ -z \"$ECHO_CC\" ]; then "
+                     "echo 'ERROR: No C compiler found. Please install clang or gcc to build libecho_game.so.' >&2; exit 1; fi && "
+                     "export ECHO_CC ECHO_INC_DIR='" + inc_dir + "' ECHO_OBJ_DIR='" + obj_dir + "' && "
+                     "printf '%s\\0' '" + gen_dir + "'/*.c '" + entry_c + "' | "
+                     "xargs -0 -P $(nproc) -n 1 sh -c 'base=$(basename \"$1\"); out=\"$ECHO_OBJ_DIR/$base.o\"; "
+                     "if [ ! \"$out\" -nt \"$1\" ]; then echo \"[cc] $base\"; "
+                     "\"$ECHO_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+                     "-I\"$ECHO_INC_DIR\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
                      "echo '[ld] Linking libecho_game.so...' && "
-                     "\"$CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+                     "\"$ECHO_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
             }
             if (run_shell_stream(c4, st) != 0) throw std::runtime_error("Failed while compiling the game library");
             if (check_cancel()) goto out;
@@ -1074,7 +1078,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::SetWindowFontScale(1.85f);
             ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "echo-recomp");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.2.4");
+            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.2.5");
             ImGui::Dummy(ImVec2(0, 28.0f * scale));
 
             if (menu_item_button("PLAY", true, ready && !busy, btn_w, btn_h)) {
