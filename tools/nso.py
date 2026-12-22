@@ -1,7 +1,66 @@
 """NSO loader: decompress segments, build the memory image, parse MOD0/dynamic info."""
 import struct
 import sys
-import lz4.block
+try:
+    import lz4.block as _lz4_block
+except ImportError:
+    _lz4_block = None
+
+
+def _lz4_block_decompress(src, uncompressed_size):
+    """Pure-Python LZ4 block decompressor (used when lz4.block is unavailable)."""
+    s = 0
+    se = len(src)
+    dst = bytearray()
+    while s < se:
+        tok = src[s]
+        s += 1
+        lit = tok >> 4
+        if lit == 15:
+            while s < se:
+                b = src[s]
+                s += 1
+                lit += b
+                if b != 255:
+                    break
+        if s + lit > se or len(dst) + lit > uncompressed_size:
+            raise ValueError('LZ4 literal exceeds buffer bounds')
+        dst.extend(src[s:s + lit])
+        s += lit
+        if s >= se:
+            break
+        if s + 2 > se:
+            raise ValueError('LZ4 truncated match offset')
+        off = src[s] | (src[s + 1] << 8)
+        s += 2
+        if off == 0 or off > len(dst):
+            raise ValueError('LZ4 invalid match offset')
+        ml = tok & 15
+        if ml == 15:
+            while s < se:
+                b = src[s]
+                s += 1
+                ml += b
+                if b != 255:
+                    break
+        ml += 4
+        if len(dst) + ml > uncompressed_size:
+            raise ValueError('LZ4 match exceeds buffer bounds')
+        if off >= ml:
+            start = len(dst) - off
+            dst.extend(dst[start:start + ml])
+        else:
+            for _ in range(ml):
+                dst.append(dst[-off])
+    if len(dst) != uncompressed_size:
+        raise ValueError(f'LZ4 size mismatch: {len(dst)} != {uncompressed_size}')
+    return bytes(dst)
+
+
+def _decompress_lz4(data, uncompressed_size):
+    if _lz4_block is not None:
+        return _lz4_block.decompress(data, uncompressed_size=uncompressed_size)
+    return _lz4_block_decompress(data, uncompressed_size)
 
 DT_NULL, DT_NEEDED, DT_PLTRELSZ, DT_HASH, DT_STRTAB, DT_SYMTAB, DT_RELA, DT_RELASZ = 0, 1, 2, 4, 5, 6, 7, 8
 DT_STRSZ, DT_JMPREL, DT_RELRSZ, DT_RELR, DT_RELACOUNT = 10, 23, 35, 36, 0x6FFFFFF9
@@ -20,7 +79,7 @@ class Nso:
             comp_size = struct.unpack_from('<I', raw, 0x60 + i * 4)[0]
             data = raw[file_off:file_off + comp_size]
             if flags & (1 << i):
-                data = lz4.block.decompress(data, uncompressed_size=dec_size)
+                data = _decompress_lz4(data, dec_size)
             segs.append((mem_off, data))
         self.bss_size = struct.unpack_from('<I', raw, 0x3C)[0]
         self.text = (segs[0][0], len(segs[0][1]))
