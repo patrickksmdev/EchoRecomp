@@ -190,7 +190,13 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
     - **Preparação para release `v0.3.3`:**
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.3.3-x86_64.AppImage`), label do launcher e `README.md` para `v0.3.3`, com commit e tag `v0.3.3`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
+1. **Tiles de terreno/heightmap corrompidos intermitentemente no mapa-múndi (Felicitas, Mitra, ilhas desaparecendo):**
+   - Sintomas: costuras retas verticais/horizontais com alturas trocadas (retângulo bege flutuando no mar perto de Felicitas, falésia/água desalinhadas ao sair de Mitra, ilha desaparecendo ao andar pelo mapa). Nunca ocorre ao dar load direto em cima da área; ocorre de forma **intermitente** ao caminhar pelo mapa ou entrar/sair de cidades.
+   - Nota sobre `ebeb54c` (`R8_UNORM → R8_UINT`): seguro manter (não afeta Grandport e evita UB em `formato 9`), mas provavelmente foi falso positivo para esse glitch intermitente (no `/tmp/echo_mitra2.log` o glitch ocorreu de primeira mesmo com ele ativo).
+   - Já descartados: `co_37` (`RGBA8_UNORM → UINT`, que confirmamos quebrar as plantas de Grandport de forma determinística), `co_76` (`R16_SFLOAT → UINT`), `sin_conservar_overlays`, `sin_alias`, `sin_skip_bc_garbage`, `sin_solapar_frame`, `sin_barrera_perezosa`, `subida_un_hilo`.
+   - `/tmp/echo_mitra2.log` registrou 23 mismatches únicos de `texel buffer`: 17 vertex lendo `formato 37` (`RGBA8_UNORM`) como `int`, 1 compute + 4 vertex lendo `formato 76` (`R16_SFLOAT`) como `int`, e 1 compute (`b23d182885e036af`) lendo `formato 74` (`R16_UINT`) como `float`.
+   - Próximo passo: trace/dump direcionado comparando um frame limpo vs um frame bugado logo após sair de Mitra para identificar o heightmap/buffer/draw exato dos tiles de terreno.
+2. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
 3. **Jump tables restantes (147/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.790/5.937 (97,5%)** dos sites `goto L_dispatch;`.
 3. **Limpeza de logs temporários:**
