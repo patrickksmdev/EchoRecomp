@@ -6786,15 +6786,16 @@ void Executor::copy_texture(const cmd::CopyTexture& c) {
     const bool dst_compressed = dst_fmt && dst_fmt->block > 1;
     const uint32_t dl = (c.dst_view.flags & kViewLevels) ? static_cast<uint32_t>(c.dst_view.base_level) : 0u;
     const bool was_gpu_written = c.dst->gpu_written;
-    const bool partial_dst = c.dst->desc.levels > 1 || c.dst_region.x != 0 || c.dst_region.y != 0 ||
-                             c.dst_region.width < c.dst->desc.width || c.dst_region.height < c.dst->desc.height;
     // En texturas comprimidas (BC3/BC5) multi-mip cuya primera CopyTexture empieza en dl > 0 (streaming en UE5:
     // p. ej. 32x64 l0..l6 -> 128x256 l2..l8), la memoria CPU de los mips 0..dl-1 suele ser basura reciclada del pool:
     // no se sube y se fija min_level = dl para muestrear solo los mips válidos copiados desde c.src (ahora con barrera).
     const bool skip_bc_garbage = dst_compressed && !was_gpu_written && !had_texel_writes && dl > 0 &&
                                  dl < static_cast<uint32_t>(c.dst->desc.levels) && !NVN_FLAG("sin_skip_bc_garbage");
-    if (!was_gpu_written && c.dst->storage && !skip_bc_garbage &&
-        (had_texel_writes || (partial_dst && c.dst->aspect == VK_IMAGE_ASPECT_COLOR_BIT)))
+    // Only upload c.dst from CPU storage if the CPU actually wrote texels via WriteTexels.
+    // Uploading uninitialized recycled pool memory on partial/multi-mip CopyTexture (added in 868f49e)
+    // corrupts UE5 terrain heightmap/atlas tiles and causes intermittent missing islands/sheared cliffs.
+    // Keep skip_bc_garbage min_level clamping and the barrier() after upload(*c.src) for distant trees.
+    if (!was_gpu_written && c.dst->storage && had_texel_writes)
         upload(*c.dst);
     upload(*c.src);
     // Barrier between vkCmdCopyBufferToImage (in upload) and vkCmdCopyImage/vkCmdBlitImage (TRANSFER_WRITE -> READ/WRITE).
