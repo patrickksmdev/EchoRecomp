@@ -153,6 +153,6 @@ Enabled/disabled state is persisted in `$NIER_DATA/disabled_mods.txt` and can be
 
 ## License
 
-`echo-recomp`'s own code is licensed under the **[MIT License](LICENSE)**.
+`echo-recomp` is licensed under the **[GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE)**.
 
-This license does not cover *Final Fantasy Resonance* or any Square Enix or Nintendo property, nor the upstream and third-party components listed above (including GPL-3.0-or-later components such as `resonance-recomp`, Eden, and `lsfg-vk`), which keep their respective licenses.
+This license does not cover *Final Fantasy Resonance* or any Square Enix or Nintendo property, nor the third-party components listed above, which keep their respective licenses (including MIT/BSD/Apache components such as `LASRecomp`, Dear ImGui, FSR 1, SPIRV-Tools, and `sirit`; see `runtime/recompiler/LICENSE.SPIRV-Tools` for details).
