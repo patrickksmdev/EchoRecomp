@@ -171,14 +171,15 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Diagnóstico por bisect entre `v0.1.1` (`932af2c`) e `main`: `v0.1.1`, `2c91655` e `868f49e` normais; `dc3529b`, `v0.2.2` e `main` bugados.
       - Teste A/B em `dc3529b` via flags temporárias (`sin_drop_4a8` vs `sin_coerce_unorm`) isolou a **coerção de texel buffers `UNORM`/`16-bit SFLOAT` → `UINT`** em `texel_binding()` como causa raiz — o `drop_overlays()` de `cs 4a8fd44bc135f16a` (fix real do acúmulo de indirect draws no mapa-múndi) não afetou Grandport.
       - Revertida a coerção `UNORM`/`16-bit SFLOAT` → `UINT` em `texel_binding()` (mantendo `SINT`/`32-bit SFLOAT` → `UINT` e `drop_overlays` de `4a8fd44bc135f16a`, além dos fixes das árvores e espuma branca). Validado pelo usuário: plantas e flores em Grandport **corrigidas** sem quebrar o mapa-múndi.
-    - **Ajuste da grade simétrica de `gl_FragDepth` (`1024 → 256 ULPs`) e descrição no menu (`program.cpp`, `menu.cpp`):**
-      - Sweep empírico mantendo `depth_func = EQUAL` puro: `4096 ULPs` piorou o Bahamut (quads sobrepostos colapsando no mesmo bucket); `1024 ULPs` deixava pequenas listras no Bahamut; `512 ULPs` gerava listras tanto no Bahamut quanto em alguns personagens; `64 ULPs` limpava o Bahamut mas deixava 1 listra fina no centro dos personagens (fronteira de arredondamento); **`256 ULPs`** (`128u` / `0xFFFFFF00u`) foi o melhor ponto de equilíbrio (Bahamut limpo, apenas 1 pequena listra residual em um guarda do castelo).
+    - **Fix definitivo (causa raiz exata) das listras no Bahamut, personagens, guarda do castelo e piscar preto (`program.cpp`, `menu.cpp`):**
+      - Comparando o SPIR-V do prepass (`58542865a67c52f9`, bloco `%64`) com o do base pass (`b4f4b997dd5d15f5`, bloco `%176`), descobriu-se que o compilador do Switch **não simplificou** `(* w) * (1/w)` no prepass:
+        - Prepass: `denom = (pdo * gl_FragCoord.w) * (1.0 / gl_FragCoord.w) + (1.0 / gl_FragCoord.w) * 1.0`
+        - Base pass: `denom = pdo + (1.0 / gl_FragCoord.w) * 1.0`
+      - Substituída a quantização simétrica (`256 ULPs`) em `nvn::patch_shader_spirv` (`runtime/src/nnsdk/nvn/program.cpp`) por uma reescrita algébrica exata `(pdo * gl_FragCoord.w) * (1.0 / gl_FragCoord.w) -> pdo` em fragment shaders `DepthReplacing` (guardada por `sin_bias_fragdepth`), mantendo `depth_func = EQUAL` puro sem grade nem bias.
+      - Validado com `spirv-val --target-env vulkan1.1` no `58542865a67c52f9.spv` (`%532 -> %527` em `OpFAdd`) e **confirmado in-game pelo usuário**: zero listras (Bahamut, personagens, guarda do castelo), zero z-fighting e zero texturas piscando em preto!
       - Atualizada a descrição do toggle `sin_bias_fragdepth` na aba **Fixes** de `runtime/src/nnsdk/nvn/menu.cpp`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
-1. **Listra residual mínima (guarda do castelo / bordas de grade `256 ULPs`):**
-   - Qualquer arredondamento em grade fixa (`(bits + G/2) & ~(G-1)`) troca probabilidade de colisão entre quads próximos (cresce com `G`) por probabilidade de cruzar fronteira por ±1 ULP (cai com `1/G`). `256 ULPs` deu o melhor resultado nos testes, com apenas uma listra pequena eventual.
-   - Para eliminar 100%, será necessário diagnosticar o par exato prepass/base pass (ex.: alinhar a ordem das operações de `gl_FragDepth` ou usar profundidade sem `DepthReplacing` onde possível).
-2. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
+1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
 3. **Jump tables restantes (147/5.937):**
    - `tools/fix_jumptables.py` resolveu **5.790/5.937 (97,5%)** dos sites `goto L_dispatch;`.
 3. **Limpeza de logs temporários:**

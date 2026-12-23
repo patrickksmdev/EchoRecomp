@@ -442,10 +442,10 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
         if (ImGui::BeginTabItem("Fixes")) {
             bool fragdepth_fix = !flag_exists("sin_bias_fragdepth");
-            if (ImGui::Checkbox("FragDepth symmetric snap fix", &fragdepth_fix)) {
+            if (ImGui::Checkbox("FragDepth exact prepass match fix", &fragdepth_fix)) {
                 set_flag_file("sin_bias_fragdepth", !fragdepth_fix);
             }
-            ImGui::TextDisabled("Snaps gl_FragDepth (256-ULP grid, pure EQUAL) to fix battle flickering/stripes (restart recommended).");
+            ImGui::TextDisabled("Simplifies (pdo*w)*(1/w)->pdo in DepthReplacing shaders so EQUAL matches bit-exactly (restart recommended).");
 
             ImGui::Spacing();
             bool fire_lod_fix = !flag_exists("sin_fix_fuego_lod");

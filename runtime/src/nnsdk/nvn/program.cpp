@@ -1232,19 +1232,23 @@ bool nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
         }
     }
 
-    // 2. DepthReplacing (gl_FragDepth / Pixel Depth Offset) prepass and base pass shaders can compute gl_FragDepth
-    // with different operation orders (e.g. 58542865a67c52f9 vs b4f4b997dd5d15f5, and attack/motion variants).
-    // Relaxing EQUAL to GEQUAL/LEQUAL allows overlapping parts to overwrite the GBuffer and flicker black. Instead,
-    // keep depth_func=EQUAL pure and snap gl_FragDepth identically across all DepthReplacing fragment shaders
-    // (guarded by sin_bias_fragdepth).
+    // 2. DepthReplacing (gl_FragDepth / Pixel Depth Offset) prepass (e.g. 58542865a67c52f9) computes:
+    //      denom = (pdo * gl_FragCoord.w) * (1.0 / gl_FragCoord.w) + (1.0 / gl_FragCoord.w) * 1.0
+    // whereas base pass (e.g. b4f4b997dd5d15f5) simplifies the first term to:
+    //      denom = pdo + (1.0 / gl_FragCoord.w) * 1.0
+    // Those extra (* w) * (1/w) roundings diverge by ±1 ULP on desktop GPUs and fail pure depth_func=EQUAL,
+    // causing horizontal stripes / flickering black parts (and Bahamut overlap artifacts under coarse snapping).
+    // Rewrite (pdo * w) * (1/w) -> pdo directly in DepthReplacing fragment shaders so prepass and base pass
+    // execute the exact same IEEE-754 operations under pure EQUAL (guarded by sin_bias_fragdepth).
     if (!NVN_FLAG("sin_bias_fragdepth")) {
         constexpr uint32_t kOpExecutionMode = 16, kOpTypeInt = 21, kOpTypeFloat = 22, kOpConstant = 43,
-                           kOpFunction = 54, kOpVariable = 59, kOpStore = 62, kOpDecorate = 71, kOpBitcast = 124,
-                           kOpIAdd = 128, kOpBitwiseAnd = 199;
-        constexpr uint32_t kModeDepthReplacing = 12, kDecBuiltIn = 11, kBuiltInFragDepth = 22;
-        uint32_t f32_id = 0, u32_id = 0, frag_depth_id = 0;
+                           kOpFunction = 54, kOpLoad = 61, kOpAccessChain = 65, kOpDecorate = 71,
+                           kOpBitcast = 124, kOpFMul = 133, kOpFDiv = 136, kOpPhi = 245;
+        constexpr uint32_t kModeDepthReplacing = 12, kDecBuiltIn = 11, kBuiltInFragCoord = 15,
+                           kBuiltInFragDepth = 22;
+        uint32_t u32_id = 0, f32_id = 0, u32_3_id = 0, f32_1_id = 0, frag_coord_id = 0, frag_depth_id = 0;
         bool depth_replacing = false;
-        size_t first_func = 0, const_insert = 0;
+        size_t first_func = 0;
         for (size_t k = 5; k < w.size();) {
             const uint32_t cnt = w[k] >> 16, op = w[k] & 0xFFFFu;
             if (!cnt || k + cnt > w.size()) break;
@@ -1254,73 +1258,79 @@ bool nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
             }
             if (op == kOpExecutionMode && cnt >= 3 && w[k + 2] == kModeDepthReplacing) {
                 depth_replacing = true;
-            } else if (op == kOpTypeFloat && cnt >= 3 && w[k + 2] == 32) {
-                f32_id = w[k + 1];
             } else if (op == kOpTypeInt && cnt >= 4 && w[k + 2] == 32 && w[k + 3] == 0) {
                 u32_id = w[k + 1];
-            } else if (op == kOpDecorate && cnt >= 4 && w[k + 2] == kDecBuiltIn && w[k + 3] == kBuiltInFragDepth) {
-                frag_depth_id = w[k + 1];
+            } else if (op == kOpTypeFloat && cnt >= 3 && w[k + 2] == 32) {
+                f32_id = w[k + 1];
+            } else if (op == kOpConstant && cnt == 4 && u32_id && w[k + 1] == u32_id && w[k + 3] == 3u) {
+                u32_3_id = w[k + 2];
+            } else if (op == kOpConstant && cnt == 4 && f32_id && w[k + 1] == f32_id && w[k + 3] == 0x3f800000u) {
+                f32_1_id = w[k + 2];
+            } else if (op == kOpDecorate && cnt >= 4 && w[k + 2] == kDecBuiltIn) {
+                if (w[k + 3] == kBuiltInFragCoord) frag_coord_id = w[k + 1];
+                if (w[k + 3] == kBuiltInFragDepth) frag_depth_id = w[k + 1];
             }
-            if (op == kOpVariable && !const_insert) const_insert = k;
             k += cnt;
         }
-        if (!const_insert) const_insert = first_func;
-        if (depth_replacing && frag_depth_id && f32_id && u32_id && first_func) {
-            uint32_t bound = w[3];
-            const uint32_t c_round = bound++;
-            const uint32_t c_mask = bound++;
-            std::vector<uint32_t> patched;
-            patched.reserve(w.size() + 32);
-            patched.insert(patched.end(), w.begin(), w.begin() + static_cast<std::ptrdiff_t>(const_insert));
-            patched.push_back((4u << 16) | kOpConstant);
-            patched.push_back(u32_id);
-            patched.push_back(c_round);
-            patched.push_back(128u);  // half of 256 ULPs
-            patched.push_back((4u << 16) | kOpConstant);
-            patched.push_back(u32_id);
-            patched.push_back(c_mask);
-            patched.push_back(0xFFFFFF00u);  // snap to 256-ULP grid identically in prepass & base pass
-            patched.insert(patched.end(), w.begin() + static_cast<std::ptrdiff_t>(const_insert),
-                           w.begin() + static_cast<std::ptrdiff_t>(first_func));
+        if (depth_replacing && frag_coord_id && frag_depth_id && f32_id && u32_3_id && f32_1_id && first_func) {
+            std::unordered_set<uint32_t> frag_w_ptrs, frag_w_vals, inv_w_vals;
+            struct MulInfo { uint32_t a, b; };
+            std::unordered_map<uint32_t, MulInfo> muls;
             for (size_t k = first_func; k < w.size();) {
                 const uint32_t cnt = w[k] >> 16, op = w[k] & 0xFFFFu;
                 if (!cnt || k + cnt > w.size()) break;
-                if (op == kOpStore && cnt == 3 && w[k + 1] == frag_depth_id) {
-                    const uint32_t orig_val = w[k + 2];
-                    const uint32_t bits_id = bound++;
-                    const uint32_t add_id = bound++;
-                    const uint32_t mask_id = bound++;
-                    const uint32_t snapped_id = bound++;
-                    patched.push_back((4u << 16) | kOpBitcast);
-                    patched.push_back(u32_id);
-                    patched.push_back(bits_id);
-                    patched.push_back(orig_val);
-                    patched.push_back((5u << 16) | kOpIAdd);
-                    patched.push_back(u32_id);
-                    patched.push_back(add_id);
-                    patched.push_back(bits_id);
-                    patched.push_back(c_round);
-                    patched.push_back((5u << 16) | kOpBitwiseAnd);
-                    patched.push_back(u32_id);
-                    patched.push_back(mask_id);
-                    patched.push_back(add_id);
-                    patched.push_back(c_mask);
-                    patched.push_back((4u << 16) | kOpBitcast);
-                    patched.push_back(f32_id);
-                    patched.push_back(snapped_id);
-                    patched.push_back(mask_id);
-                    patched.push_back((3u << 16) | kOpStore);
-                    patched.push_back(frag_depth_id);
-                    patched.push_back(snapped_id);
-                } else {
-                    patched.insert(patched.end(), w.begin() + static_cast<std::ptrdiff_t>(k),
-                                   w.begin() + static_cast<std::ptrdiff_t>(k + cnt));
+                if (op == kOpAccessChain && cnt == 5 && w[k + 3] == frag_coord_id && w[k + 4] == u32_3_id) {
+                    frag_w_ptrs.insert(w[k + 2]);
+                } else if (op == kOpLoad && cnt == 4 && frag_w_ptrs.count(w[k + 3])) {
+                    frag_w_vals.insert(w[k + 2]);
+                } else if (op == kOpFDiv && cnt == 5 && w[k + 1] == f32_id && w[k + 3] == f32_1_id &&
+                           frag_w_vals.count(w[k + 4])) {
+                    inv_w_vals.insert(w[k + 2]);
+                } else if (op == kOpBitcast && cnt == 4 && inv_w_vals.count(w[k + 3])) {
+                    inv_w_vals.insert(w[k + 2]);
+                } else if (op == kOpPhi && cnt >= 4) {
+                    for (size_t a = 3; a + 1 < cnt; a += 2) {
+                        if (inv_w_vals.count(w[k + a])) {
+                            inv_w_vals.insert(w[k + 2]);
+                            break;
+                        }
+                    }
+                } else if (op == kOpFMul && cnt == 5 && w[k + 1] == f32_id) {
+                    muls[w[k + 2]] = {w[k + 3], w[k + 4]};
                 }
                 k += cnt;
             }
-            patched[3] = bound;
-            w = std::move(patched);
-            biased_frag_depth = true;
+            // Find outer OpFMul(inner, inv_w) where inner = OpFMul(pdo, frag_w)
+            std::unordered_map<uint32_t, uint32_t> replace_map;
+            for (const auto& [outer_id, om] : muls) {
+                uint32_t inner_id = 0;
+                if (inv_w_vals.count(om.b) && muls.count(om.a)) inner_id = om.a;
+                else if (inv_w_vals.count(om.a) && muls.count(om.b)) inner_id = om.b;
+                if (!inner_id) continue;
+                const MulInfo& im = muls[inner_id];
+                uint32_t pdo_id = 0;
+                if (frag_w_vals.count(im.b) && !frag_w_vals.count(im.a)) pdo_id = im.a;
+                else if (frag_w_vals.count(im.a) && !frag_w_vals.count(im.b)) pdo_id = im.b;
+                if (pdo_id) replace_map[outer_id] = pdo_id;
+            }
+            if (!replace_map.empty()) {
+                for (size_t k = first_func; k < w.size();) {
+                    const uint32_t cnt = w[k] >> 16, op = w[k] & 0xFFFFu;
+                    if (!cnt || k + cnt > w.size()) break;
+                    // Rewrite operand references to outer_id (skip result id / type id)
+                    if (op == 129 /*OpFAdd*/ || op == 130 /*OpFSub*/ || op == 133 /*OpFMul*/ ||
+                        op == 136 /*OpFDiv*/ || op == 124 /*OpBitcast*/ || op == 12 /*OpExtInst*/ ||
+                        op == 62 /*OpStore*/ || op == 245 /*OpPhi*/) {
+                        const uint32_t start_arg = (op == 62) ? 2u : (op == 12) ? 5u : 3u;
+                        for (uint32_t a = start_arg; a < cnt; a++) {
+                            auto it = replace_map.find(w[k + a]);
+                            if (it != replace_map.end()) w[k + a] = it->second;
+                        }
+                    }
+                    k += cnt;
+                }
+                biased_frag_depth = true;
+            }
         }
     }
     return biased_frag_depth;
