@@ -178,6 +178,8 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Substituída a quantização simétrica (`256 ULPs`) em `nvn::patch_shader_spirv` (`runtime/src/nnsdk/nvn/program.cpp`) por uma reescrita algébrica exata `(pdo * gl_FragCoord.w) * (1.0 / gl_FragCoord.w) -> pdo` em fragment shaders `DepthReplacing` (guardada por `sin_bias_fragdepth`), mantendo `depth_func = EQUAL` puro sem grade nem bias.
       - Validado com `spirv-val --target-env vulkan1.1` no `58542865a67c52f9.spv` (`%532 -> %527` em `OpFAdd`) e **confirmado in-game pelo usuário**: zero listras (Bahamut, personagens, guarda do castelo), zero z-fighting e zero texturas piscando em preto!
       - Atualizada a descrição do toggle `sin_bias_fragdepth` na aba **Fixes** de `runtime/src/nnsdk/nvn/menu.cpp`.
+    - **Preparação para release `v0.3.1`:**
+      - Atualizado `recomplauncher.json` (`EchoRecomp-v0.3.1-x86_64.AppImage`), label do launcher e `README.md` para `v0.3.1`, com commit e tag `v0.3.1`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
 3. **Jump tables restantes (147/5.937):**
