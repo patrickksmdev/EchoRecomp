@@ -1112,7 +1112,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::SetWindowFontScale(1.85f);
             ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "echo-recomp");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.3.2");
+            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.3.3");
             ImGui::Dummy(ImVec2(0, 28.0f * scale));
 
             if (menu_item_button("PLAY", true, ready && !busy, btn_w, btn_h)) {
