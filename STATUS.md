@@ -193,6 +193,8 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Bisect até `v0.1.1` (`932af2c`) e isolamento por flag (`sin_partial_upload`) identificaram a causa raiz exata no commit **`868f49e`**: em `copy_texture()`, o bloco `partial_dst` chamava `upload(*c.dst)` mesmo sem `had_texel_writes`, subindo lixo de memória reciclada do pool para tiles/atlas de heightmap não comprimidos ou com `dl == 0` (que `skip_bc_garbage` não cobria).
       - Removido o upload de `partial_dst` em `copy_texture()` (voltando a subir `c.dst` somente quando `had_texel_writes`), mantendo o `barrier()` após `upload(*c.src)` (`aa917aa`) e o clamp `min_level = dl` de `skip_bc_garbage` (`06c7846`) para as árvores.
       - Validado pelo usuário em **10–15** entradas/saídas seguidas de Mitra: zero glitches de terreno/ilhas e árvores limpas!
+    - **Preparação para release `v0.3.4`:**
+      - Atualizado `recomplauncher.json` (`EchoRecomp-v0.3.4-x86_64.AppImage`), label do launcher e `README.md` para `v0.3.4`, com commit e tag `v0.3.4`.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
 3. **Jump tables restantes (147/5.937):**
