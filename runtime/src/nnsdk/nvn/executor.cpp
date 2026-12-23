@@ -7820,7 +7820,7 @@ VkBufferView Executor::texel_binding(Stage s, const ProgramStage& ps, const Reso
         const VkFormat bound = format;
         if (r.is_integer) {
             switch (format) {
-                case VK_FORMAT_R8_SINT: format = VK_FORMAT_R8_UINT; break;
+                case VK_FORMAT_R8_UNORM: case VK_FORMAT_R8_SINT: format = VK_FORMAT_R8_UINT; break;
                 case VK_FORMAT_R16_SINT: format = VK_FORMAT_R16_UINT; break;
                 case VK_FORMAT_R32_SINT: case VK_FORMAT_R32_SFLOAT: format = VK_FORMAT_R32_UINT; break;
                 case VK_FORMAT_R8G8_SINT: format = VK_FORMAT_R8G8_UINT; break;

@@ -183,6 +183,10 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
     - **Preparação para release `v0.3.2`:**
       - `tools/linux/AppRun` + `runtime/src/launcher.cpp`: salvo `LD_LIBRARY_PATH` original em `ECHO_ORIG_LD_LIBRARY_PATH` e restaurado em `run_shell_stream()` (ou removido quando em AppImage) para evitar que ferramentas do host (ex.: `xz` no SteamOS exigindo `XZ_5.6.0`) carreguem bibliotecas antigas empacotadas no AppImage (`liblzma.so.5`).
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.3.2-x86_64.AppImage`), label do launcher e `README.md` para `v0.3.2`.
+    - **Fix do tile de terreno/onda no mapa-múndi perto de Felicitas (regressão de `1ecdda2`, `executor.cpp`):**
+      - Reproduzido ao caminhar de outra área até o litoral próximo de Felicitas: `v0.3.0` normal, `1ecdda2` bugado.
+      - Isolado por flags por formato (`co_r8`, `co_rgba8`, `co_r16f`, `co_rest`): **`VK_FORMAT_R8_UNORM` (`9`) → `VK_FORMAT_R8_UINT`** corrige o mapa-múndi e **não** afeta as plantas/flores de Grandport.
+      - Restaurada apenas a coerção `VK_FORMAT_R8_UNORM → VK_FORMAT_R8_UINT` em `texel_binding()` (`runtime/src/nnsdk/nvn/executor.cpp`), mantendo os demais `UNORM`/`16-bit SFLOAT` sem coerção.
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
 3. **Jump tables restantes (147/5.937):**
