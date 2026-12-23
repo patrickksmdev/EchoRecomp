@@ -1275,11 +1275,11 @@ bool nvn::patch_shader_spirv(nvnshader::Translated& t, uint64_t print) {
             patched.push_back((4u << 16) | kOpConstant);
             patched.push_back(u32_id);
             patched.push_back(c_round);
-            patched.push_back(512u);  // half of 1024 ULPs
+            patched.push_back(128u);  // half of 256 ULPs
             patched.push_back((4u << 16) | kOpConstant);
             patched.push_back(u32_id);
             patched.push_back(c_mask);
-            patched.push_back(0xFFFFFC00u);  // snap to 1024-ULP grid identically in prepass & base pass
+            patched.push_back(0xFFFFFF00u);  // snap to 256-ULP grid identically in prepass & base pass
             patched.insert(patched.end(), w.begin() + static_cast<std::ptrdiff_t>(const_insert),
                            w.begin() + static_cast<std::ptrdiff_t>(first_func));
             for (size_t k = first_func; k < w.size();) {
