@@ -274,6 +274,17 @@ int run_shell_stream(const std::string& cmd, BuildState& st) {
         dup2(fds[1], STDERR_FILENO);
         close(fds[0]);
         close(fds[1]);
+        // Restore host LD_LIBRARY_PATH so system tools (xz, tar, curl, clang, python3)
+        // never load older bundled libraries from the AppImage (e.g. liblzma.so.5).
+        if (const char* orig_ld = getenv("ECHO_ORIG_LD_LIBRARY_PATH")) {
+            if (orig_ld[0] != '\0') {
+                setenv("LD_LIBRARY_PATH", orig_ld, 1);
+            } else {
+                unsetenv("LD_LIBRARY_PATH");
+            }
+        } else if (getenv("APPIMAGE") || getenv("APPDIR")) {
+            unsetenv("LD_LIBRARY_PATH");
+        }
         execl("/bin/bash", "bash", "-c", cmd.c_str(), (char*)nullptr);
         _exit(127);
     }
@@ -1101,7 +1112,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             ImGui::SetWindowFontScale(1.85f);
             ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "echo-recomp");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.3.1");
+            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.3.2");
             ImGui::Dummy(ImVec2(0, 28.0f * scale));
 
             if (menu_item_button("PLAY", true, ready && !busy, btn_w, btn_h)) {
