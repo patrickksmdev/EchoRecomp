@@ -1,6 +1,6 @@
 # echo-recomp — STATUS
 
-Atualizado em: 2026-12-20
+Atualizado em: 2026-12-24
 
 ## Visão geral
 Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v1.0.1).
@@ -14,6 +14,7 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
 
 ## Estado atual
 - **Boot / Menu / In-game:** O jogo abre em janela no desktop (Wayland), passa pelo menu, pula a introdução, entra in-game com o personagem na tela rodando a **29.7 fps** (GPU 6.1 ms/frame, intervalo 2), permite andar pelo mapa sem crashes e a **UI já exibe os textos normalmente**.
+- **Progresso de gameplay:** **Capítulo 1 concluído integralmente (incluindo todas as sidequests) sem bugs** no Linux x86-64 (Wayland / X11 + Vulkan).
 - **Build:** Compila limpo via `cmake --build /games/ffr-recomp/echo-recomp/build -j$(nproc)`.
 
 ## Correções já concluídas

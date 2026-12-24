@@ -12,7 +12,7 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 
 ## Current Status (`v0.3.4`)
 
-- **Playable past the tutorial**, tested on the world map and in the first dungeon (Earth Shrine) on Linux x86-64 (Wayland / X11 + Vulkan).
+- **Chapter 1 completed (with all sidequests) with no bugs** on Linux x86-64 (Wayland / X11 + Vulkan).
 - **Audio:** Full 5.1 → stereo SDL2 audio output (`nn::audio::AudioOut`).
 - **Movies:** VP9 1080p cutscenes decoded via FFmpeg (`movie::Decoder`).
 - **Graphics & Performance:** NVN-over-Vulkan with Eden shader recompiler, FSR 1 upscaling, sRGB color space fix, character/Esper FragDepth & fire LOD fixes, and **60 FPS unlock** (`present_interval = 1`).
