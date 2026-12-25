@@ -2979,6 +2979,9 @@ void rt_dispatch(Cpu *c) {
 extern int echo_menu_render_scale(void);
 extern int echo_menu_encounter_rate(void);
 extern bool echo_menu_cursor_memory(void);
+extern int echo_menu_exp_rate(void);
+extern int echo_menu_gil_rate(void);
+extern int echo_menu_vision_xp_rate(void);
 
 typedef struct {
     uint64_t k0;
@@ -3027,6 +3030,32 @@ static bool cursor_cache_get(uint64_t k0, uint64_t k1, uint32_t *out_idx) {
 
 int rt_hook(Cpu *c, uint64_t site) {
     switch (site) {
+    case 0x710529bd0cull:   // GetCurDifficultyExpRate return (fmov s0, s8)
+    case 0x710529bda0ull:   // GetCurDifficultyMoneyRate return (fmov s0, s8)
+    case 0x710529be34ull: { // GetCurDifficultyMRPointRate return (fmov s0, s8)
+        const char *env_name = (site == 0x710529bd0cull) ? "ECHO_EXP_RATE"
+                             : (site == 0x710529bda0ull) ? "ECHO_GIL_RATE"
+                                                         : "ECHO_VISION_XP_RATE";
+        int rate = 100;
+        const char *env = getenv(env_name);
+        if (env && env[0]) {
+            rate = atoi(env);
+        } else {
+            rate = (site == 0x710529bd0cull) ? echo_menu_exp_rate()
+                 : (site == 0x710529bda0ull) ? echo_menu_gil_rate()
+                                             : echo_menu_vision_xp_rate();
+        }
+        if (rate < 0) rate = 0;
+        if (rate > 300) rate = 300;
+        if (rate == 100) return 0;
+        float base = 0.0f;
+        uint32_t bits = (uint32_t)c->v[8];
+        memcpy(&base, &bits, sizeof(base));
+        base *= (float)rate / 100.0f;
+        memcpy(&bits, &base, sizeof(bits));
+        c->v[0] = (u128)bits;
+        return 1;
+    }
     case 0x71052e1994ull: // Save (unitId, depth, bUseItem, CommandId) -> index on command decide
     case 0x71052e1a60ull: { // Save (unitId, depth, bUseItem, CommandId) -> index in AddListFirstIndex
         uint32_t idx = 0;

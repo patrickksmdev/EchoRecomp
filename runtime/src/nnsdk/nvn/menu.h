@@ -23,6 +23,9 @@ int echo_menu_render_scale(void);
 float echo_menu_fsr_sharpness(void);
 int echo_menu_encounter_rate(void);
 bool echo_menu_cursor_memory(void);
+int echo_menu_exp_rate(void);
+int echo_menu_gil_rate(void);
+int echo_menu_vision_xp_rate(void);
 
 #ifdef __cplusplus
 }  // extern "C"

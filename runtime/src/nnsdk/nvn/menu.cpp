@@ -50,6 +50,9 @@ std::atomic<int> g_render_scale{0};  // 0 = Auto (Switch dynamic), 50..250 = for
 std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = sharpest, 1.0 = softest)
 std::atomic<int> g_encounter_rate{100};  // 0..300% (step 25%), 100 = default Switch encounter rate
 std::atomic<bool> g_cursor_memory{false};  // bypass FindListFirstIndex gate to remember battle commands
+std::atomic<int> g_exp_rate{100};  // 0..300% (step 25%), 100 = default EXP rate
+std::atomic<int> g_gil_rate{100};  // 0..300% (step 25%), 100 = default Gil rate
+std::atomic<int> g_vision_xp_rate{100};  // 0..300% (step 25%), 100 = default Vision MR Point rate
 
 struct RenderScalePreset {
     const char* label;
@@ -161,6 +164,15 @@ void load_settings_once() {
                 g_encounter_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
             } else if (key == "cursor_memory") {
                 g_cursor_memory.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "exp_rate") {
+                int r = atoi(val);
+                g_exp_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
+            } else if (key == "gil_rate") {
+                int r = atoi(val);
+                g_gil_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
+            } else if (key == "vision_xp_rate") {
+                int r = atoi(val);
+                g_vision_xp_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -184,6 +196,9 @@ void save_settings() {
     fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
     fprintf(f, "encounter_rate=%d\n", g_encounter_rate.load(std::memory_order_relaxed));
     fprintf(f, "cursor_memory=%d\n", g_cursor_memory.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "exp_rate=%d\n", g_exp_rate.load(std::memory_order_relaxed));
+    fprintf(f, "gil_rate=%d\n", g_gil_rate.load(std::memory_order_relaxed));
+    fprintf(f, "vision_xp_rate=%d\n", g_vision_xp_rate.load(std::memory_order_relaxed));
     fclose(f);
 }
 
@@ -655,6 +670,38 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             save_settings();
         }
         draw_desc("Unlocks the game's built-in ListIndexMap lookup so battle command menus remember your previously selected skill/command.");
+
+        ImGui::Spacing();
+
+        int exp_rate = g_exp_rate.load(std::memory_order_relaxed);
+        int exp_step = std::clamp((exp_rate + 12) / 25, 0, 12);
+        char exp_fmt[32];
+        snprintf(exp_fmt, sizeof(exp_fmt), exp_step == 0 ? "0%% (Off)" : "%d%%", exp_step * 25);
+        if (ImGui::SliderInt("EXP Rate", &exp_step, 0, 12, exp_fmt)) {
+            g_exp_rate.store(exp_step * 25, std::memory_order_release);
+            save_settings();
+        }
+        draw_desc("Multiplies battle EXP gained on top of the current difficulty setting (0% to 300% in 25% steps).");
+
+        int gil_rate = g_gil_rate.load(std::memory_order_relaxed);
+        int gil_step = std::clamp((gil_rate + 12) / 25, 0, 12);
+        char gil_fmt[32];
+        snprintf(gil_fmt, sizeof(gil_fmt), gil_step == 0 ? "0%% (Off)" : "%d%%", gil_step * 25);
+        if (ImGui::SliderInt("Gil Rate", &gil_step, 0, 12, gil_fmt)) {
+            g_gil_rate.store(gil_step * 25, std::memory_order_release);
+            save_settings();
+        }
+        draw_desc("Multiplies battle Gil gained on top of the current difficulty setting (0% to 300% in 25% steps).");
+
+        int vxp_rate = g_vision_xp_rate.load(std::memory_order_relaxed);
+        int vxp_step = std::clamp((vxp_rate + 12) / 25, 0, 12);
+        char vxp_fmt[32];
+        snprintf(vxp_fmt, sizeof(vxp_fmt), vxp_step == 0 ? "0%% (Off)" : "%d%%", vxp_step * 25);
+        if (ImGui::SliderInt("Vision XP Rate", &vxp_step, 0, 12, vxp_fmt)) {
+            g_vision_xp_rate.store(vxp_step * 25, std::memory_order_release);
+            save_settings();
+        }
+        draw_desc("Multiplies Vision Synchro / MR Point EXP gained on top of the current difficulty setting (0% to 300% in 25% steps).");
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 3) {
@@ -839,6 +886,21 @@ int echo_menu_encounter_rate(void) {
 bool echo_menu_cursor_memory(void) {
     load_settings_once();
     return g_cursor_memory.load(std::memory_order_relaxed);
+}
+
+int echo_menu_exp_rate(void) {
+    load_settings_once();
+    return g_exp_rate.load(std::memory_order_relaxed);
+}
+
+int echo_menu_gil_rate(void) {
+    load_settings_once();
+    return g_gil_rate.load(std::memory_order_relaxed);
+}
+
+int echo_menu_vision_xp_rate(void) {
+    load_settings_once();
+    return g_vision_xp_rate.load(std::memory_order_relaxed);
 }
 
 }  // extern "C"
