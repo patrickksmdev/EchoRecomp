@@ -24,6 +24,9 @@ int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn);
 /* Called periodically from hid_poll_locked (also runs ECHO_UE5_PROBE=1). */
 void ue4ss_mini_tick(uint64_t t_ns);
 
+/* Called from hle_nn_hid on SDL_KEYDOWN (!repeat) to trigger UE4SS RegisterKeyBind callbacks. */
+void ue4ss_on_key_down(int sdl_scancode, uint16_t sdl_mod);
+
 /* Dump last UE4SS Lua->UE5 calls on crash (safe if no calls happened). */
 void ue4ss_dump_ring(void);
 

@@ -122,6 +122,8 @@ static void hid_poll_locked(void) {
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
                    echo_menu_is_open()) {
             echo_menu_close();
+        } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && !echo_menu_is_open()) {
+            ue4ss_on_key_down((int)ev.key.keysym.scancode, (uint16_t)ev.key.keysym.mod);
         } else if (echo_menu_is_open()) {
             echo_menu_push_event(&ev);
         }

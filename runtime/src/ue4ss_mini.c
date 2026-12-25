@@ -364,6 +364,15 @@ static void ue5_run_probe(void) {
 #define MAX_PE_HOOKS 64
 #define MAX_NEW_HOOKS 32
 #define MAX_GT_TASKS 2048
+#define MAX_KEY_BINDS 32
+
+typedef struct {
+    int vk;
+    int mods; /* 1=SHIFT, 2=CONTROL, 4=ALT */
+    int lua_ref;
+    volatile int pending;
+    int active;
+} KeyBindEntry;
 
 typedef struct {
     char target_func[128];
@@ -403,6 +412,8 @@ static int g_hook_count = 0;
 static NewObjHook g_new_hooks[MAX_NEW_HOOKS];
 static int g_new_hook_count = 0;
 static GtTask g_gt_tasks[MAX_GT_TASKS];
+static KeyBindEntry g_key_binds[MAX_KEY_BINDS];
+static volatile int g_key_bind_count = 0;
 static int g_pe_trace = 0;
 static int g_pe_trace_count = 0;
 static _Thread_local Cpu *g_cur_cpu = NULL;
@@ -727,6 +738,44 @@ static void push_prop_value(lua_State *L, uint64_t prop, uint64_t addr) {
     }
 }
 
+static size_t utf8_to_utf16(const char *s, size_t slen, uint16_t *out, size_t out_cap) {
+    size_t i = 0, n = 0;
+    while (i < slen && n + 1 < out_cap) {
+        unsigned char c = (unsigned char)s[i];
+        uint32_t cp;
+        if (c < 0x80u) {
+            cp = c;
+            i += 1;
+        } else if ((c & 0xE0u) == 0xC0u && i + 1 < slen) {
+            cp = ((uint32_t)(c & 0x1Fu) << 6) | (uint32_t)((unsigned char)s[i + 1] & 0x3Fu);
+            i += 2;
+        } else if ((c & 0xF0u) == 0xE0u && i + 2 < slen) {
+            cp = ((uint32_t)(c & 0x0Fu) << 12) |
+                 ((uint32_t)((unsigned char)s[i + 1] & 0x3Fu) << 6) |
+                 (uint32_t)((unsigned char)s[i + 2] & 0x3Fu);
+            i += 3;
+        } else if ((c & 0xF8u) == 0xF0u && i + 3 < slen) {
+            cp = ((uint32_t)(c & 0x07u) << 18) |
+                 ((uint32_t)((unsigned char)s[i + 1] & 0x3Fu) << 12) |
+                 ((uint32_t)((unsigned char)s[i + 2] & 0x3Fu) << 6) |
+                 (uint32_t)((unsigned char)s[i + 3] & 0x3Fu);
+            i += 4;
+        } else {
+            cp = c;
+            i += 1;
+        }
+        if (cp <= 0xFFFFu) {
+            out[n++] = (uint16_t)cp;
+        } else if (n + 2 < out_cap) {
+            cp -= 0x10000u;
+            out[n++] = (uint16_t)(0xD800u + (cp >> 10));
+            out[n++] = (uint16_t)(0xDC00u + (cp & 0x3FFu));
+        }
+    }
+    if (n < out_cap) out[n] = 0;
+    return n;
+}
+
 static int ue5_make_fname_from_str(const char *s, uint8_t out_fname[8]) {
     memset(out_fname, 0, 8);
     if (!s || !s[0] || strcmp(s, "None") == 0) return 1;
@@ -753,12 +802,12 @@ static int ue5_make_fname_from_str(const char *s, uint8_t out_fname[8]) {
     size_t slen = strlen(s);
     uint16_t *wbuf = (uint16_t *)calloc(slen + 1, sizeof(uint16_t));
     if (!wbuf) return 0;
-    for (size_t i = 0; i < slen; i++) wbuf[i] = (uint8_t)s[i];
+    size_t wlen = utf8_to_utf16(s, slen, wbuf, slen + 1);
 
     uint8_t parms[0x80];
     memset(parms, 0, sizeof(parms));
     uint64_t wptr = (uint64_t)(uintptr_t)wbuf;
-    int32_t cnt = (int32_t)(slen + 1);
+    int32_t cnt = (int32_t)(wlen + 1);
     memcpy(parms + 0x00, &wptr, 8);
     memcpy(parms + 0x08, &cnt, 4);
     memcpy(parms + 0x0c, &cnt, 4);
@@ -807,12 +856,12 @@ static int ue5_make_ftext_from_str(const char *s, uint8_t out_ftext[0x18]) {
     size_t slen = strlen(str);
     uint16_t *wbuf = (uint16_t *)calloc(slen + 1, sizeof(uint16_t));
     if (!wbuf) return 0;
-    for (size_t i = 0; i < slen; i++) wbuf[i] = (uint8_t)str[i];
+    size_t wlen = utf8_to_utf16(str, slen, wbuf, slen + 1);
 
     uint8_t parms[0x80];
     memset(parms, 0, sizeof(parms));
     uint64_t wptr = (uint64_t)(uintptr_t)wbuf;
-    int32_t cnt = (int32_t)(slen + 1);
+    int32_t cnt = (int32_t)(wlen + 1);
     memcpy(parms + 0x00, &wptr, 8);
     memcpy(parms + 0x08, &cnt, 4);
     memcpy(parms + 0x0c, &cnt, 4);
@@ -928,11 +977,10 @@ static void write_prop_value(lua_State *L, int val_idx, uint64_t prop, uint64_t 
         g_in_lua = prev_in;
         if (ue5_data_ptr_ok(gptr)) {
             uint16_t *wbuf = (uint16_t *)(uintptr_t)gptr;
-            for (size_t i = 0; i < slen; i++) wbuf[i] = (uint8_t)s[i];
-            wbuf[slen] = 0;
+            size_t wlen = utf8_to_utf16(s, slen, wbuf, slen + 1);
             *(uint64_t *)(uintptr_t)addr = gptr;
-            *(int32_t *)(uintptr_t)(addr + 8ull) = (int32_t)(slen + 1);
-            *(int32_t *)(uintptr_t)(addr + 12ull) = (int32_t)(slen + 1);
+            *(int32_t *)(uintptr_t)(addr + 8ull) = (int32_t)(wlen + 1);
+            *(int32_t *)(uintptr_t)(addr + 12ull) = (int32_t)(wlen + 1);
             (void)tmp_wstr_out;
         }
     } else if (strcmp(pcls, "TextProperty") == 0) {
@@ -1769,6 +1817,65 @@ static int l_loop_with_delay(lua_State *L) {
     return 0;
 }
 
+static int sdl_scancode_to_vk(int sc) {
+    /* SDL_Scancode values are USB HID usage IDs (standard across platforms). */
+    if (sc >= 4 && sc <= 29) return 'A' + (sc - 4);          /* SDL_SCANCODE_A..Z */
+    if (sc >= 30 && sc <= 38) return '1' + (sc - 30);         /* SDL_SCANCODE_1..9 */
+    if (sc == 39) return '0';                                 /* SDL_SCANCODE_0 */
+    if (sc == 40) return 0x0D;                                /* RETURN */
+    if (sc == 41) return 0x1B;                                /* ESCAPE */
+    if (sc == 43) return 0x09;                                /* TAB */
+    if (sc == 44) return 0x20;                                /* SPACE */
+    if (sc >= 58 && sc <= 69) return 0x70 + (sc - 58);        /* SDL_SCANCODE_F1..F12 */
+    if (sc >= 89 && sc <= 97) return 0x61 + (sc - 89);        /* SDL_SCANCODE_KP_1..KP_9 */
+    if (sc == 98) return 0x60;                                /* SDL_SCANCODE_KP_0 */
+    return 0;
+}
+
+static int l_register_keybind(lua_State *L) {
+    int vk = (int)luaL_checkinteger(L, 1);
+    int mods = 0;
+    int fn_idx = 2;
+    if (lua_istable(L, 2)) {
+        size_t n = lua_objlen(L, 2);
+        for (size_t i = 1; i <= n; i++) {
+            lua_rawgeti(L, 2, (int)i);
+            mods |= (int)lua_tointeger(L, -1);
+            lua_pop(L, 1);
+        }
+        fn_idx = 3;
+    }
+    luaL_checktype(L, fn_idx, LUA_TFUNCTION);
+    int slot = g_key_bind_count;
+    if (slot >= MAX_KEY_BINDS) return 0;
+    lua_pushvalue(L, fn_idx);
+    g_key_binds[slot].vk = vk;
+    g_key_binds[slot].mods = mods;
+    g_key_binds[slot].lua_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    g_key_binds[slot].pending = 0;
+    g_key_binds[slot].active = 1;
+    g_key_bind_count = slot + 1;
+    g_ue4ss_hook_active = 1;
+    LOG("[ue4ss] RegisterKeyBind vk=0x%x mods=0x%x (slot %d)\n", vk, mods, slot);
+    return 0;
+}
+
+void ue4ss_on_key_down(int sdl_scancode, uint16_t sdl_mod) {
+    int n = g_key_bind_count;
+    if (n <= 0) return;
+    int vk = sdl_scancode_to_vk(sdl_scancode);
+    if (!vk) return;
+    int mods = 0;
+    if (sdl_mod & 0x0003u) mods |= 1; /* KMOD_SHIFT */
+    if (sdl_mod & 0x00C0u) mods |= 2; /* KMOD_CTRL */
+    if (sdl_mod & 0x0300u) mods |= 4; /* KMOD_ALT */
+    for (int i = 0; i < n; i++) {
+        if (g_key_binds[i].active && g_key_binds[i].vk == vk && g_key_binds[i].mods == mods) {
+            __atomic_store_n(&g_key_binds[i].pending, 1, __ATOMIC_RELEASE);
+        }
+    }
+}
+
 static int l_stub_noop(lua_State *L) {
     (void)L;
     return 0;
@@ -1822,13 +1929,38 @@ static void ue4ss_init_lua_locked(void) {
     lua_pushcfunction(g_L, l_map_len);   lua_setfield(g_L, -2, "__len");
     lua_pop(g_L, 1);
 
-    /* Minimal Key table matching UE4SS enum names */
+    /* UE4SS Key & ModifierKey tables (Windows VK codes mapped from SDL scancodes) */
     lua_newtable(g_L);
-    lua_pushinteger(g_L, 0x67); lua_setfield(g_L, -2, "NUM_SEVEN");
-    lua_pushinteger(g_L, 0x68); lua_setfield(g_L, -2, "NUM_EIGHT");
-    lua_pushinteger(g_L, 0x69); lua_setfield(g_L, -2, "NUM_NINE");
-    lua_pushinteger(g_L, 0x70); lua_setfield(g_L, -2, "F1");
+    for (int k = 1; k <= 12; k++) {
+        char kn[8];
+        snprintf(kn, sizeof(kn), "F%d", k);
+        lua_pushinteger(g_L, 0x6F + k);
+        lua_setfield(g_L, -2, kn);
+    }
+    for (int ch = 'A'; ch <= 'Z'; ch++) {
+        char kn[2] = { (char)ch, '\0' };
+        lua_pushinteger(g_L, ch);
+        lua_setfield(g_L, -2, kn);
+    }
+    static const char *const num_names[10] = {
+        "NUM_ZERO", "NUM_ONE", "NUM_TWO", "NUM_THREE", "NUM_FOUR",
+        "NUM_FIVE", "NUM_SIX", "NUM_SEVEN", "NUM_EIGHT", "NUM_NINE"
+    };
+    for (int d = 0; d < 10; d++) {
+        lua_pushinteger(g_L, 0x60 + d);
+        lua_setfield(g_L, -2, num_names[d]);
+    }
+    lua_pushinteger(g_L, 0x0D); lua_setfield(g_L, -2, "RETURN");
+    lua_pushinteger(g_L, 0x1B); lua_setfield(g_L, -2, "ESCAPE");
+    lua_pushinteger(g_L, 0x09); lua_setfield(g_L, -2, "TAB");
+    lua_pushinteger(g_L, 0x20); lua_setfield(g_L, -2, "SPACE");
     lua_setglobal(g_L, "Key");
+
+    lua_newtable(g_L);
+    lua_pushinteger(g_L, 1); lua_setfield(g_L, -2, "SHIFT");
+    lua_pushinteger(g_L, 2); lua_setfield(g_L, -2, "CONTROL");
+    lua_pushinteger(g_L, 4); lua_setfield(g_L, -2, "ALT");
+    lua_setglobal(g_L, "ModifierKey");
 
     lua_pushcfunction(g_L, l_print);                     lua_setglobal(g_L, "print");
     lua_pushcfunction(g_L, l_find_all_of);               lua_setglobal(g_L, "FindAllOf");
@@ -1844,7 +1976,7 @@ static void ue4ss_init_lua_locked(void) {
     lua_pushcfunction(g_L, l_loop_with_delay);           lua_setglobal(g_L, "LoopAsync");
     lua_pushcfunction(g_L, l_fname_ctor);                lua_setglobal(g_L, "FName");
     lua_pushcfunction(g_L, l_fname_ctor);                lua_setglobal(g_L, "FText");
-    lua_pushcfunction(g_L, l_stub_noop);                 lua_setglobal(g_L, "RegisterKeyBind");
+    lua_pushcfunction(g_L, l_register_keybind);          lua_setglobal(g_L, "RegisterKeyBind");
     lua_pushcfunction(g_L, l_stub_noop);                 lua_setglobal(g_L, "RegisterLoadMapPreHook");
     lua_pushcfunction(g_L, l_stub_noop);                 lua_setglobal(g_L, "RegisterLoadMapPostHook");
 
@@ -1978,6 +2110,16 @@ int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn) {
         g_cur_cpu = c;
         g_in_lua = 1;
         if (g_L) {
+            int kb_n = g_key_bind_count;
+            for (int i = 0; i < kb_n; i++) {
+                if (g_key_binds[i].active && __atomic_exchange_n(&g_key_binds[i].pending, 0, __ATOMIC_ACQ_REL)) {
+                    lua_rawgeti(g_L, LUA_REGISTRYINDEX, g_key_binds[i].lua_ref);
+                    if (lua_pcall(g_L, 0, 0, 0) != 0) {
+                        LOG("[ue4ss] keybind ERROR (vk=0x%x): %s\n", g_key_binds[i].vk, lua_tostring(g_L, -1));
+                        lua_pop(g_L, 1);
+                    }
+                }
+            }
             uint64_t now = ue5_now_ns();
             for (int i = 0; i < MAX_GT_TASKS; i++) {
                 if (!g_gt_tasks[i].active || now < g_gt_tasks[i].due_ns) continue;
@@ -2189,6 +2331,10 @@ int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn) {
 int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn) {
     (void)c; (void)pc; (void)orig_fn;
     return 0;
+}
+
+void ue4ss_on_key_down(int sdl_scancode, uint16_t sdl_mod) {
+    (void)sdl_scancode; (void)sdl_mod;
 }
 
 #endif /* ECHO_HAVE_LUAJIT */
