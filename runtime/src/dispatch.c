@@ -2978,9 +2978,79 @@ void rt_dispatch(Cpu *c) {
 
 extern int echo_menu_render_scale(void);
 extern int echo_menu_encounter_rate(void);
+extern bool echo_menu_cursor_memory(void);
+
+typedef struct {
+    uint64_t k0;
+    uint64_t k1;
+    uint32_t idx;
+    uint8_t used;
+} CursorCacheEntry;
+
+#define CURSOR_CACHE_CAP 512
+static CursorCacheEntry g_cursor_cache[CURSOR_CACHE_CAP];
+
+static inline uint64_t cursor_key_norm1(uint64_t k1) {
+    // Match FindListFirstIndex comparison: byte 0 (bUseItem) and upper 32 bits (CommandId).
+    return (k1 & 0xffffffff000000ffull);
+}
+
+static void cursor_cache_put(uint64_t k0, uint64_t k1, uint32_t idx) {
+    if ((int32_t)k0 < 0) return;
+    uint64_t nk1 = cursor_key_norm1(k1);
+    uint32_t slot = (uint32_t)((k0 * 0x9e3779b97f4a7c15ull) ^ (nk1 * 0xbf58476d1ce4e5b9ull)) & (CURSOR_CACHE_CAP - 1);
+    for (uint32_t i = 0; i < CURSOR_CACHE_CAP; i++) {
+        CursorCacheEntry *e = &g_cursor_cache[(slot + i) & (CURSOR_CACHE_CAP - 1)];
+        if (!e->used || (e->k0 == k0 && e->k1 == nk1)) {
+            e->k0 = k0;
+            e->k1 = nk1;
+            e->idx = idx;
+            e->used = 1;
+            return;
+        }
+    }
+}
+
+static bool cursor_cache_get(uint64_t k0, uint64_t k1, uint32_t *out_idx) {
+    uint64_t nk1 = cursor_key_norm1(k1);
+    uint32_t slot = (uint32_t)((k0 * 0x9e3779b97f4a7c15ull) ^ (nk1 * 0xbf58476d1ce4e5b9ull)) & (CURSOR_CACHE_CAP - 1);
+    for (uint32_t i = 0; i < CURSOR_CACHE_CAP; i++) {
+        CursorCacheEntry *e = &g_cursor_cache[(slot + i) & (CURSOR_CACHE_CAP - 1)];
+        if (!e->used) return false;
+        if (e->k0 == k0 && e->k1 == nk1) {
+            *out_idx = e->idx;
+            return true;
+        }
+    }
+    return false;
+}
 
 int rt_hook(Cpu *c, uint64_t site) {
     switch (site) {
+    case 0x71052e1994ull: // Save (unitId, depth, bUseItem, CommandId) -> index on command decide
+    case 0x71052e1a60ull: { // Save (unitId, depth, bUseItem, CommandId) -> index in AddListFirstIndex
+        uint32_t idx = 0;
+        memcpy(&idx, (const void *)(uintptr_t)(c->x[29] + 0x1cull), sizeof(idx));
+        cursor_cache_put(c->x[0], c->x[1], idx);
+        return 0;
+    }
+    case 0x71052e1d8cull: { // FindListFirstIndex gate: restore from cross-battle cache or bypass 0x198/0x19a check
+        int enabled = 0;
+        const char *env = getenv("ECHO_CURSOR_MEMORY");
+        if (env && env[0]) {
+            enabled = atoi(env) != 0;
+        } else {
+            enabled = echo_menu_cursor_memory() ? 1 : 0;
+        }
+        if (!enabled) return 0;
+        uint32_t idx = 0;
+        if (c->x[3] && cursor_cache_get(c->x[1], c->x[2], &idx)) {
+            memcpy((void *)(uintptr_t)c->x[3], &idx, sizeof(idx));
+            c->x[0] = 1u;
+            return 2; // jump to L_71052e1f74 (return true)
+        }
+        return 1;
+    }
     case 0x71051ba56cull: { // Random encounter movement distance decrement
         int rate = 100;
         const char *env = getenv("ECHO_ENCOUNTER_RATE");

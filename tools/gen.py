@@ -569,6 +569,10 @@ def main():
             0x71051430e4: (0x96fc8a37, (), 'r.ScreenPercentage'),
             # Random encounter distance decrement hook (handled in runtime/src/dispatch.c rt_hook).
             0x71051ba56c: (0xbd41aa61, (), 'random encounter rate'),
+            # Battle cursor memory cache hooks (handled in runtime/src/dispatch.c rt_hook).
+            0x71052e1994: (0x91052268, (), 'battle cursor cache save (decide)'),
+            0x71052e1a60: (0x91052268, (), 'battle cursor cache save (add)'),
+            0x71052e1d8c: (0x34000f28, (0x71052e1f74,), 'battle cursor memory'),
         })
     print(f'{args.name}: started', file=sys.stderr, flush=True)
 

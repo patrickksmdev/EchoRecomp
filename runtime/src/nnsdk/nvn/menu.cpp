@@ -49,6 +49,7 @@ std::atomic<int> g_win_height{720};
 std::atomic<int> g_render_scale{0};  // 0 = Auto (Switch dynamic), 50..250 = forced ScreenPercentage %
 std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = sharpest, 1.0 = softest)
 std::atomic<int> g_encounter_rate{100};  // 0..300% (step 25%), 100 = default Switch encounter rate
+std::atomic<bool> g_cursor_memory{false};  // bypass FindListFirstIndex gate to remember battle commands
 
 struct RenderScalePreset {
     const char* label;
@@ -158,6 +159,8 @@ void load_settings_once() {
             } else if (key == "encounter_rate") {
                 int r = atoi(val);
                 g_encounter_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
+            } else if (key == "cursor_memory") {
+                g_cursor_memory.store(atoi(val) != 0, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -180,6 +183,7 @@ void save_settings() {
     fprintf(f, "render_scale=%d\n", g_render_scale.load(std::memory_order_relaxed));
     fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
     fprintf(f, "encounter_rate=%d\n", g_encounter_rate.load(std::memory_order_relaxed));
+    fprintf(f, "cursor_memory=%d\n", g_cursor_memory.load(std::memory_order_relaxed) ? 1 : 0);
     fclose(f);
 }
 
@@ -642,6 +646,15 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             save_settings();
         }
         draw_desc("Scales random field encounter accumulation from 0% (disabled) to 300% in 25% steps. Story and boss battles are unaffected.");
+
+        ImGui::Spacing();
+
+        bool cursor_mem = g_cursor_memory.load(std::memory_order_relaxed);
+        if (ImGui::Checkbox("Battle Cursor Memory (Experimental)", &cursor_mem)) {
+            g_cursor_memory.store(cursor_mem, std::memory_order_release);
+            save_settings();
+        }
+        draw_desc("Unlocks the game's built-in ListIndexMap lookup so battle command menus remember your previously selected skill/command.");
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 3) {
@@ -821,6 +834,11 @@ float echo_menu_fsr_sharpness(void) {
 int echo_menu_encounter_rate(void) {
     load_settings_once();
     return g_encounter_rate.load(std::memory_order_relaxed);
+}
+
+bool echo_menu_cursor_memory(void) {
+    load_settings_once();
+    return g_cursor_memory.load(std::memory_order_relaxed);
 }
 
 }  // extern "C"
