@@ -933,6 +933,33 @@ static void write_prop_value(lua_State *L, int val_idx, uint64_t prop, uint64_t 
             }
         }
         return;
+    } else if (strcmp(pcls, "ArrayProperty") == 0 && lua_istable(L, val_idx)) {
+        /* Marshal a Lua array table into a temporary UE5 TArray (for UFunction parms only). */
+        if (!tmp_wstr_out || !g_cur_cpu) return;
+        uint64_t inner = *(const uint64_t *)(uintptr_t)(prop + 0x70ull);
+        if (!ue5_ptr_ok(inner)) inner = *(const uint64_t *)(uintptr_t)(prop + 0x78ull);
+        if (!ue5_ptr_ok(inner)) return;
+        int32_t esz = *(const int32_t *)(uintptr_t)(inner + FPROP_ELEMSIZE_OFF);
+        int32_t count = (int32_t)lua_objlen(L, val_idx);
+        if (esz <= 0 || esz > 4096 || count <= 0 || count > 4096) return;
+        size_t bytes = (size_t)count * (size_t)esz;
+        uint64_t gptr = 0;
+        int prev_in = g_in_lua;
+        g_in_lua = 1;
+        call_guest_fn(UE5_FMEMORY_MALLOC, (uint64_t)bytes, 16ull, 0, &gptr);
+        g_in_lua = prev_in;
+        if (!ue5_data_ptr_ok(gptr)) return;
+        memset((void *)(uintptr_t)gptr, 0, bytes);
+        int abs_idx = (val_idx > 0) ? val_idx : (lua_gettop(L) + val_idx + 1);
+        for (int32_t i = 0; i < count; i++) {
+            lua_rawgeti(L, abs_idx, i + 1);
+            write_prop_value(L, -1, inner, gptr + (uint64_t)i * (uint64_t)esz, tmp_wstr_out);
+            lua_pop(L, 1);
+        }
+        *(uint64_t *)(uintptr_t)addr = gptr;
+        *(int32_t *)(uintptr_t)(addr + 8ull) = count;
+        *(int32_t *)(uintptr_t)(addr + 12ull) = count;
+        return;
     } else if (strcmp(pcls, "InterfaceProperty") == 0) {
         /* FScriptInterface layout: { UObject* ObjectPointer; void* InterfacePointer; } */
         uint64_t obj = 0ull;
@@ -2086,9 +2113,10 @@ static void ue4ss_init_lua_locked(void) {
     lua_pushcfunction(g_L, l_stub_noop);                 lua_setglobal(g_L, "RegisterLoadMapPreHook");
     lua_pushcfunction(g_L, l_stub_noop);                 lua_setglobal(g_L, "RegisterLoadMapPostHook");
 
-    /* Lua 5.3/5.4 table.unpack and utf8 library polyfills for LuaJIT 2.1 */
+    /* Lua 5.3/5.4 table.pack/table.unpack and utf8 library polyfills for LuaJIT 2.1 */
     luaL_dostring(g_L,
         "if not table.unpack then table.unpack = unpack end\n"
+        "if not table.pack then table.pack = function(...) return { n = select('#', ...), ... } end end\n"
         "if not utf8 then\n"
         "  local bit = require('bit')\n"
         "  local band, bor, rshift, lshift = bit.band, bit.bor, bit.rshift, bit.lshift\n"
