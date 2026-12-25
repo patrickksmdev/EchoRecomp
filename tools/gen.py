@@ -558,6 +558,16 @@ def main():
                     help='Android: guest addresses relative to the window the runtime picks (lifter.gaddr)')
     args = ap.parse_args()
     lifter.DYN_BASE = args.dyn_base
+    if args.name == 'main':
+        # UE5 ScreenPercentage / DynamicRes override hooks (handled in runtime/src/dispatch.c rt_hook).
+        HOOKS.update({
+            0x71052d3e0c: (0x96f646ed, (), 'r.DynamicRes.MinScreenPercentage'),
+            0x71052d3ea0: (0x96f646c8, (), 'r.DynamicRes.MinScreenPercentage'),
+            0x71052d3f34: (0x96f646a3, (), 'r.DynamicRes.MaxScreenPercentage'),
+            0x71052d3fc8: (0x96f6467e, (), 'r.DynamicRes.MaxScreenPercentage'),
+            0x710514301c: (0x96fc8a69, (), 'r.ScreenPercentage'),
+            0x71051430e4: (0x96fc8a37, (), 'r.ScreenPercentage'),
+        })
     print(f'{args.name}: started', file=sys.stderr, flush=True)
 
     t0 = time.time()

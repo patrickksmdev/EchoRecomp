@@ -1,6 +1,7 @@
 // FSR 1 al presentar (ver fsr.h). Todo en el hilo que presenta, con executor_mutex() tomado por quien llama.
 
 #include "nnsdk/nvn/fsr.h"
+#include "nnsdk/nvn/menu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +31,9 @@ class Fsr {
 public:
     bool record(VkCommandBuffer cmd, VkImageView src, VkExtent2D in, VkExtent2D viewport, VkImage dst, VkFormat format,
                 VkExtent2D out, bool easu) {
-        if (failed_ || !src || format != VK_FORMAT_R8G8B8A8_UNORM || NVN_FLAG("sin_fsr")) return false;
+        if (failed_ || !src ||
+            (format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_B8G8R8A8_UNORM) ||
+            NVN_FLAG("sin_fsr")) return false;
         if (!setup() || !images(out)) return false;
         if (!easu && !rcas_up_.pipeline) return false;  // sin la pasada única: quien llama hace el blit
 
@@ -53,18 +56,20 @@ public:
         VkMemoryBarrier rw{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         rw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
         // La nitidez de RCAS en "stops" (0 = la máxima; 0,25 un poco menos, sin halos).
+        const float sharpness_stops = std::clamp(echo_menu_fsr_sharpness(), 0.0f, 1.0f);
+        const float rcas_con0 = std::exp2(-sharpness_stops);
         if (easu) {
             dispatch(cmd, easu_, src, mid_.view, easu_con, sizeof easu_con, out);
             rw.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &rw, 0,
                                  nullptr, 0, nullptr);
             // RCAS: de mid_ a out_.
-            const uint32_t rcas[4] = {as_uint(std::exp2(-0.25f)), 0, 0, 0};
+            const uint32_t rcas[4] = {as_uint(rcas_con0), 0, 0, 0};
             dispatch(cmd, rcas_, mid_.view, out_.view, rcas, sizeof rcas, out);
         } else {
             // Sin EASU: RCAS de src a out_, leyendo src con el filtro lineal en el centro de cada píxel de salida (con1: el uv
             // de src por píxel de salida y el máximo, medio texel dentro de la zona que se escala).
-            const uint32_t rcas[8] = {as_uint(std::exp2(-0.25f)), 0, 0, 0,
+            const uint32_t rcas[8] = {as_uint(rcas_con0), 0, 0, 0,
                                       as_uint(vw / ow / iw), as_uint(vh / oh / ih), as_uint((vw - 0.5f) / iw), as_uint((vh - 0.5f) / ih)};
             dispatch(cmd, rcas_up_, src, out_.view, rcas, sizeof rcas, out);
         }
@@ -72,10 +77,20 @@ public:
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &rw, 0, nullptr,
                              0, nullptr);
 
-        VkImageCopy region{};
-        region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        region.extent = {out.width, out.height, 1};
-        vkCmdCopyImage(cmd, out_.image, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        if (format == VK_FORMAT_R8G8B8A8_UNORM) {
+            VkImageCopy region{};
+            region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            region.extent = {out.width, out.height, 1};
+            vkCmdCopyImage(cmd, out_.image, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        } else {
+            // BGRA8_UNORM swapchain (X11/XWayland fallback): 1:1 blit converts R <-> B channels in hardware.
+            VkImageBlit blit{};
+            blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            blit.srcOffsets[1] = {static_cast<int32_t>(out.width), static_cast<int32_t>(out.height), 1};
+            blit.dstOffsets[1] = {static_cast<int32_t>(out.width), static_cast<int32_t>(out.height), 1};
+            vkCmdBlitImage(cmd, out_.image, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
+                           VK_FILTER_NEAREST);
+        }
         return true;
     }
 

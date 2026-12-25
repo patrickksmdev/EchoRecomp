@@ -10,13 +10,13 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 >
 > **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
 
-## Current Status (`v0.3.4`)
+## Current Status (`v0.4.0`)
 
 - **Chapter 1 completed (with all sidequests) with no bugs** on Linux x86-64 (Wayland / X11 + Vulkan).
 - **Audio:** Full 5.1 → stereo SDL2 audio output (`nn::audio::AudioOut`).
 - **Movies:** VP9 1080p cutscenes decoded via FFmpeg (`movie::Decoder`).
-- **Graphics & Performance:** NVN-over-Vulkan with Eden shader recompiler, FSR 1 upscaling, sRGB color space fix, character/Esper FragDepth & fire LOD fixes, and **60 FPS unlock** (`present_interval = 1`).
-- **UI & Customization:** Dear ImGui settings overlay (`F1`), borderless fullscreen (`F11` / `Alt+Enter`), window resolution selector (`720p` / `1080p` / `2K` / `4K`), and persistent settings in `$NIER_DATA/echo_settings.ini`.
+- **Graphics & Performance:** NVN-over-Vulkan with Eden shader recompiler, **internal resolution / supersampling control** (`Auto`, `75%`–`200%`), FSR 1 (`EASU + RCAS`, with `B8G8R8A8_UNORM` swapchain support, `Force Full FSR 1` toggle, and live `FSR Sharpness` slider), sRGB/tonemap fixes, character/Esper FragDepth & fire LOD fixes, and **60 FPS unlock** (`present_interval = 1`).
+- **UI & Customization:** Redesigned Dear ImGui settings overlay (`F1`, `LASRecomp`-inspired sidebar layout with clear descriptions and `Restart` button), borderless fullscreen (`F11` / `Alt+Enter`), window resolution selector (`720p` / `1080p` / `2K` / `4K`), and persistent settings in `$NIER_DATA/echo_settings.ini`.
 - **Mods:** Layered RomFS mod support (`./mods/`) with per-mod toggle and directory merging (useful for UE5 `.pak`/`.ucas`/`.utoc` translation mods).
 - **Language restart:** `nn::oe::ExecuteProgram` restarts cleanly when changing language in-game.
 
@@ -103,10 +103,11 @@ Persistent data (game library, saves, mods, shader caches, and settings) is stor
 | `Esc` | Close the settings overlay |
 
 ### Overlay Tabs (`F1`)
-- **Video:** Borderless fullscreen, Window Resolution (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`), FPS counter, **Unlock 60 FPS**, and Console Mode (`Docked` / `Handheld`, applies on restart).
+- **Video:** Borderless fullscreen, Window Resolution (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`), FPS counter, **Unlock 60 FPS**, **Force Full FSR 1**, **FSR Sharpness** slider, **Internal Resolution** (`Auto`, `75%`–`200%`), and Console Mode (`Docked` / `Handheld`, applies on restart).
 - **Audio:** Master volume slider and mute toggle.
-- **Fixes:** Live toggles for the Character/Esper FragDepth bias fix (`sin_bias_fragdepth`) and Fire Explicit LOD 0.0 fix (`sin_fix_fuego_lod`).
+- **Fixes:** Toggles for the Character/Esper FragDepth prepass match fix (`sin_bias_fragdepth`) and Fire Explicit LOD 0.0 fix (`sin_fix_fuego_lod`).
 - **Mods:** View, enable/disable, and reload LayeredFS mods from `$NIER_DATA/mods/` (default: `~/.local/share/echo-recomp/mods/`).
+- **Footer:** Quick **Restart** and **Close** buttons.
 
 ## LayeredFS Mods
 

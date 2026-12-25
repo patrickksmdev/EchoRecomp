@@ -2976,7 +2976,34 @@ void rt_dispatch(Cpu *c) {
     fn(c);
 }
 
+extern int echo_menu_render_scale(void);
+
 int rt_hook(Cpu *c, uint64_t site) {
+    switch (site) {
+    case 0x71052d3e0cull:  // r.DynamicRes.MinScreenPercentage %f
+    case 0x71052d3ea0ull:  // r.DynamicRes.MinScreenPercentage %f
+    case 0x71052d3f34ull:  // r.DynamicRes.MaxScreenPercentage %f
+    case 0x71052d3fc8ull:  // r.DynamicRes.MaxScreenPercentage %f
+    case 0x710514301cull:  // r.ScreenPercentage %.1f
+    case 0x71051430e4ull: { // r.ScreenPercentage %.1f
+        int scale = 0;
+        const char *env = getenv("ECHO_RENDER_SCALE");
+        if (env && env[0]) {
+            scale = atoi(env);
+        } else {
+            scale = echo_menu_render_scale();
+        }
+        if (scale >= 50 && scale <= 250) {
+            double val = (double)scale;
+            uint64_t bits = 0;
+            memcpy(&bits, &val, sizeof(bits));
+            c->v[0] = (u128)bits;
+        }
+        return 0;
+    }
+    default:
+        break;
+    }
     (void)c; (void)site;
     return 0;
 }
