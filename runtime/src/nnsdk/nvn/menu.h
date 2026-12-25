@@ -21,6 +21,7 @@ int echo_menu_window_height(void);
 void echo_menu_set_window_size(int width, int height);
 int echo_menu_render_scale(void);
 float echo_menu_fsr_sharpness(void);
+int echo_menu_encounter_rate(void);
 
 #ifdef __cplusplus
 }  // extern "C"

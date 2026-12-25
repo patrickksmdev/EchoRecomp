@@ -2977,9 +2977,30 @@ void rt_dispatch(Cpu *c) {
 }
 
 extern int echo_menu_render_scale(void);
+extern int echo_menu_encounter_rate(void);
 
 int rt_hook(Cpu *c, uint64_t site) {
     switch (site) {
+    case 0x71051ba56cull: { // Random encounter movement distance decrement
+        int rate = 100;
+        const char *env = getenv("ECHO_ENCOUNTER_RATE");
+        if (env && env[0]) {
+            rate = atoi(env);
+        } else {
+            rate = echo_menu_encounter_rate();
+        }
+        if (rate < 0) rate = 0;
+        if (rate > 300) rate = 300;
+        if (rate != 100) {
+            float dec = 0.0f;
+            uint32_t bits = (uint32_t)c->v[0];
+            memcpy(&dec, &bits, sizeof(dec));
+            dec *= (float)rate / 100.0f;
+            memcpy(&bits, &dec, sizeof(bits));
+            c->v[0] = (u128)bits;
+        }
+        return 0;
+    }
     case 0x71052d3e0cull:  // r.DynamicRes.MinScreenPercentage %f
     case 0x71052d3ea0ull:  // r.DynamicRes.MinScreenPercentage %f
     case 0x71052d3f34ull:  // r.DynamicRes.MaxScreenPercentage %f

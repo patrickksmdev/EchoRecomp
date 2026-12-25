@@ -567,6 +567,8 @@ def main():
             0x71052d3fc8: (0x96f6467e, (), 'r.DynamicRes.MaxScreenPercentage'),
             0x710514301c: (0x96fc8a69, (), 'r.ScreenPercentage'),
             0x71051430e4: (0x96fc8a37, (), 'r.ScreenPercentage'),
+            # Random encounter distance decrement hook (handled in runtime/src/dispatch.c rt_hook).
+            0x71051ba56c: (0xbd41aa61, (), 'random encounter rate'),
         })
     print(f'{args.name}: started', file=sys.stderr, flush=True)
 

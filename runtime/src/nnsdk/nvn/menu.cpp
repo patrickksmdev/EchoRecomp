@@ -48,6 +48,7 @@ std::atomic<int> g_win_width{1280};
 std::atomic<int> g_win_height{720};
 std::atomic<int> g_render_scale{0};  // 0 = Auto (Switch dynamic), 50..250 = forced ScreenPercentage %
 std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = sharpest, 1.0 = softest)
+std::atomic<int> g_encounter_rate{100};  // 0..300% (step 25%), 100 = default Switch encounter rate
 
 struct RenderScalePreset {
     const char* label;
@@ -154,6 +155,9 @@ void load_settings_once() {
             } else if (key == "fsr_sharpness") {
                 float sh = strtof(val, nullptr);
                 g_fsr_sharpness.store(std::clamp(sh, 0.0f, 1.0f), std::memory_order_relaxed);
+            } else if (key == "encounter_rate") {
+                int r = atoi(val);
+                g_encounter_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -175,10 +179,11 @@ void save_settings() {
     fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
     fprintf(f, "render_scale=%d\n", g_render_scale.load(std::memory_order_relaxed));
     fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
+    fprintf(f, "encounter_rate=%d\n", g_encounter_rate.load(std::memory_order_relaxed));
     fclose(f);
 }
 
-int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Fixes, 3=Mods
+int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Gameplay, 3=Fixes, 4=Mods
 
 void apply_style(float scale) {
     ImGuiStyle& s = ImGui::GetStyle();
@@ -465,10 +470,10 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::Separator();
     ImGui::Spacing();
 
-    const char* tabs[] = {"Video", "Audio", "Fixes", "Mods"};
+    const char* tabs[] = {"Video", "Audio", "Gameplay", "Fixes", "Mods"};
     const float btn_w = sidebar_w - 32.0f * scale;
     const float btn_h = 40.0f * scale;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         if (draw_nav_button(tabs[i], g_active_tab == i, btn_w, btn_h)) {
             g_active_tab = i;
         }
@@ -620,6 +625,27 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::PopStyleVar();
     } else if (g_active_tab == 2) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_gameplay", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+        draw_section_label("QUALITY OF LIFE", "LIVE");
+
+        int rate = g_encounter_rate.load(std::memory_order_relaxed);
+        int step = std::clamp((rate + 12) / 25, 0, 12);
+        char rate_fmt[32];
+        if (step == 0) {
+            snprintf(rate_fmt, sizeof(rate_fmt), "0%% (Off)");
+        } else {
+            snprintf(rate_fmt, sizeof(rate_fmt), "%d%%", step * 25);
+        }
+        if (ImGui::SliderInt("Random Encounter Rate", &step, 0, 12, rate_fmt)) {
+            g_encounter_rate.store(step * 25, std::memory_order_release);
+            save_settings();
+        }
+        draw_desc("Scales random field encounter accumulation from 0% (disabled) to 300% in 25% steps. Story and boss battles are unaffected.");
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+    } else if (g_active_tab == 3) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_fixes", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
         draw_section_label("GRAPHICS COMPATIBILITY FIXES", "RESTART");
@@ -637,7 +663,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         draw_desc("Replaces implicit LOD sampling on fire shaders with explicit LOD 0.0 to eliminate blocky maze-like cracks. Applies on shader compile.");
         ImGui::EndChild();
         ImGui::PopStyleVar();
-    } else if (g_active_tab == 3) {
+    } else if (g_active_tab == 4) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mods", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
@@ -790,6 +816,11 @@ int echo_menu_render_scale(void) {
 float echo_menu_fsr_sharpness(void) {
     load_settings_once();
     return g_fsr_sharpness.load(std::memory_order_relaxed);
+}
+
+int echo_menu_encounter_rate(void) {
+    load_settings_once();
+    return g_encounter_rate.load(std::memory_order_relaxed);
 }
 
 }  // extern "C"
