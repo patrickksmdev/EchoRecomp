@@ -612,6 +612,36 @@ static void push_ftext(lua_State *L, uint64_t addr) {
     push_fname_obj(L, buf);
 }
 
+static void push_soft_obj(lua_State *L, uint64_t addr) {
+    /* FSoftObjectPtr / FSoftClassPtr (0x28 bytes):
+     *   +0x00 FWeakObjectPtr (8)
+     *   +0x08 FTopLevelAssetPath { FName PackageName; FName AssetName; } (16)
+     *   +0x18 FString SubPathString (16) */
+    uint8_t *ud = (uint8_t *)lua_newuserdata(L, 0x28);
+    memset(ud, 0, 0x28);
+    if (ue5_data_ptr_ok(addr)) {
+        memcpy(ud, (const void *)(uintptr_t)addr, 0x18);
+        uint64_t sptr = *(const uint64_t *)(uintptr_t)(addr + 0x18ull);
+        int32_t snum = *(const int32_t *)(uintptr_t)(addr + 0x20ull);
+        if (ue5_data_ptr_ok(sptr) && snum > 0 && snum < 4096 && g_cur_cpu) {
+            size_t bytes = (size_t)snum * sizeof(uint16_t);
+            uint64_t gptr = 0;
+            int prev_in = g_in_lua;
+            g_in_lua = 1;
+            call_guest_fn(UE5_FMEMORY_MALLOC, (uint64_t)bytes, 16ull, 0, &gptr);
+            g_in_lua = prev_in;
+            if (ue5_data_ptr_ok(gptr)) {
+                memcpy((void *)(uintptr_t)gptr, (const void *)(uintptr_t)sptr, bytes);
+                memcpy(ud + 0x18, &gptr, 8);
+                memcpy(ud + 0x20, &snum, 4);
+                memcpy(ud + 0x24, &snum, 4);
+            }
+        }
+    }
+    luaL_getmetatable(L, "UE4SS_SoftObj");
+    lua_setmetatable(L, -2);
+}
+
 static void push_prop_value(lua_State *L, uint64_t prop, uint64_t addr) {
     char pcls[128] = {0};
     ue5_field_class_name(prop, pcls, sizeof(pcls));
@@ -646,8 +676,10 @@ static void push_prop_value(lua_State *L, uint64_t prop, uint64_t addr) {
     } else if (strcmp(pcls, "TextProperty") == 0) {
         push_ftext(L, addr);
     } else if (strcmp(pcls, "ObjectProperty") == 0 || strcmp(pcls, "ClassProperty") == 0 ||
-               strcmp(pcls, "WeakObjectProperty") == 0 || strcmp(pcls, "SoftObjectProperty") == 0) {
+               strcmp(pcls, "WeakObjectProperty") == 0) {
         push_uobj(L, *(const uint64_t *)(uintptr_t)addr);
+    } else if (strcmp(pcls, "SoftObjectProperty") == 0 || strcmp(pcls, "SoftClassProperty") == 0) {
+        push_soft_obj(L, addr);
     } else if (strcmp(pcls, "ArrayProperty") == 0) {
         uint64_t inner = *(const uint64_t *)(uintptr_t)(prop + 0x70ull);
         if (!ue5_ptr_ok(inner)) {
@@ -826,6 +858,30 @@ static void write_prop_value(lua_State *L, int val_idx, uint64_t prop, uint64_t 
         } else {
             *(uint64_t *)(uintptr_t)addr = 0ull;
         }
+    } else if (strcmp(pcls, "SoftObjectProperty") == 0 || strcmp(pcls, "SoftClassProperty") == 0) {
+        uint8_t *ud = (uint8_t *)luaL_testudata(L, val_idx, "UE4SS_SoftObj");
+        if (ud) {
+            memcpy((void *)(uintptr_t)addr, ud, 0x18);
+            memset((void *)(uintptr_t)(addr + 0x18ull), 0, 0x10);
+            uint64_t sptr = 0; int32_t snum = 0;
+            memcpy(&sptr, ud + 0x18, 8);
+            memcpy(&snum, ud + 0x20, 4);
+            if (ue5_data_ptr_ok(sptr) && snum > 0 && snum < 4096 && g_cur_cpu) {
+                size_t bytes = (size_t)snum * sizeof(uint16_t);
+                uint64_t gptr = 0;
+                int prev_in = g_in_lua;
+                g_in_lua = 1;
+                call_guest_fn(UE5_FMEMORY_MALLOC, (uint64_t)bytes, 16ull, 0, &gptr);
+                g_in_lua = prev_in;
+                if (ue5_data_ptr_ok(gptr)) {
+                    memcpy((void *)(uintptr_t)gptr, (const void *)(uintptr_t)sptr, bytes);
+                    *(uint64_t *)(uintptr_t)(addr + 0x18ull) = gptr;
+                    *(int32_t *)(uintptr_t)(addr + 0x20ull) = snum;
+                    *(int32_t *)(uintptr_t)(addr + 0x24ull) = snum;
+                }
+            }
+        }
+        return;
     } else if (strcmp(pcls, "InterfaceProperty") == 0) {
         /* FScriptInterface layout: { UObject* ObjectPointer; void* InterfacePointer; } */
         uint64_t obj = 0ull;
@@ -1714,6 +1770,10 @@ static void ue4ss_init_lua_locked(void) {
     luaL_newmetatable(g_L, "UE4SS_Struct");
     lua_pushcfunction(g_L, l_struct_index);    lua_setfield(g_L, -2, "__index");
     lua_pushcfunction(g_L, l_struct_newindex); lua_setfield(g_L, -2, "__newindex");
+    lua_pop(g_L, 1);
+
+    luaL_newmetatable(g_L, "UE4SS_SoftObj");
+    lua_pushcfunction(g_L, l_uobj_get_self);   lua_setfield(g_L, -2, "get");
     lua_pop(g_L, 1);
 
     luaL_newmetatable(g_L, "UE4SS_FName");
