@@ -43,7 +43,9 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (USA, Europe)
 - **Pós-tonemap (`rt22` → `rt_ventana`):** confirmado resolvido pelo usuário (cores/contraste bem mais fiéis ao Switch original).
 - **Consistência async/warm:** `AsyncJob` preserva `print[kStages]` e `spirv_identity()` roda após `patch_shader_spirv()`.
 - **Resolução interna / supersampling (`tools/gen.py`, `dispatch.c`, `menu.{h,cpp}`):** 6 hooks `rt_hook` em `r.DynamicRes.{Min,Max}ScreenPercentage` e `r.ScreenPercentage` controlados por `ECHO_RENDER_SCALE` ou `render_scale` em `echo_settings.ini`. Validado em headless (`Auto` → `1384x780`, `100%` → `1728x972`, `133%` → `2300x1296`) e no desktop (`200%` → `3456x1944`).
-- **Overlay `F1` (`menu.{h,cpp}`):** controle de fullscreen, resolução da janela, resolução interna (`render_scale`), `Force Full FSR 1` (`fsr_siempre`), contador de FPS, `Unlock 60 FPS`, modo Docked/Handheld, áudio, fixes e mods LayeredFS.
+- **QoL — Taxa de encontros aleatórios (`tools/gen.py`, `dispatch.c`, `menu.{h,cpp}`):** hook `rt_hook` em `0x71051ba56c` (`encounter_rate` / `ECHO_ENCOUNTER_RATE`) escalando o decremento de distância de `0%` (desativado) a `300%` em passos de `25%`, validado em jogo.
+- **QoL — Memória de cursor em batalhas (`tools/gen.py`, `dispatch.c`, `menu.{h,cpp}`):** hooks `rt_hook` em `0x71052e1994`, `0x71052e1a60` e `0x71052e1d8c` (`cursor_memory` / `ECHO_CURSOR_MEMORY`) com cache estático `g_cursor_cache` no runtime espelhando `ListIndexMap` por `(unitId, depth, bUseItem, CommandId)` entre batalhas, validado em jogo.
+- **Overlay `F1` (`menu.{h,cpp}`):** abas `Video`, `Audio`, `Gameplay` (controle de encontros aleatórios e memória de cursor), `Fixes` e `Mods` (LayeredFS), com botão `Restart`.
 
 ### Histórico de releases
 - `v0.1.0` – `v0.1.1`: README, `gamelib` + launcher ImGui, AppImage, XDG Data, RecompLauncher.
