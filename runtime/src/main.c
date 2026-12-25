@@ -20,6 +20,8 @@ static void crash_handler(int sig, siginfo_t *si, void *uc) {
                 (unsigned long long)c->x[2]);
     }
     fprintf(stderr, "\n");
+    extern void ue4ss_dump_ring(void);
+    ue4ss_dump_ring();
     void *bt[32];
     int n = backtrace(bt, 32);
     backtrace_symbols_fd(bt, n, STDERR_FILENO);

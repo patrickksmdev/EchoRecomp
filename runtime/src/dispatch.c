@@ -2973,6 +2973,13 @@ void rt_dispatch(Cpu *c) {
               (unsigned long long)pc, sym ? sym : "?", (unsigned long long)off,
               (unsigned long long)c->x[30]);
     }
+    if (pc == 0x7101472d10ull) {
+        extern volatile int g_ue4ss_hook_active;
+        if (g_ue4ss_hook_active) {
+            extern int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn);
+            if (ue4ss_on_process_event(c, fn)) return;
+        }
+    }
     fn(c);
 }
 
