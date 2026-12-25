@@ -196,10 +196,14 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (UE5 Switch v
       - Validado pelo usuário em **10–15** entradas/saídas seguidas de Mitra: zero glitches de terreno/ilhas e árvores limpas!
     - **Preparação para release `v0.3.4`:**
       - Atualizado `recomplauncher.json` (`EchoRecomp-v0.3.4-x86_64.AppImage`), label do launcher e `README.md` para `v0.3.4`, com commit e tag `v0.3.4`.
+    - **Melhoria do resolvedor estático de jump tables (`tools/fix_jumptables.py`):**
+      - Em `find_bound()`: passa a preferir `cmp`+`b.{hi,hs,ls,lo}` sobre máscaras largas `and`/`ubfm` (evitando falso `count=256` em `and #0xff; cmp #N; b.hi; and #0xff`), amplia a janela de busca de `cmp` antes de `b.cond` (`4 -> 15` instruções), rastreia `mov` (`orr`) no índice, reconhece `ccmp (imm)` e verifica o final do chunk anterior quando `b.cond` está próximo da entrada do chunk.
+      - Em `resolve_jt_at()`: amplia a janela de `add/sub` antes de `br` (`10 -> 19` instruções) e busca `add/sub`/`ldr` no predecessor imediato quando o chunk contém apenas `br xN`.
+      - Resultado: **`5.906 / 5.937 (99,5%)`** jump tables resolvidas (apenas **31** restantes; **116 novas** resolvidas e **256 alvos externos** em 46 owners / 60 callers / 41 arquivos).
 ## Pendências / Problemas conhecidos (em ordem de prioridade)
 1. **Cores/contraste pós-tonemap entre `rt22` e `rt_ventana`:** mais quentes/escuras que no Switch original (swapchain/FSR confirmados corretos em `R8G8B8A8_UNORM` + `SRGB_NONLINEAR_KHR`).
-3. **Jump tables restantes (147/5.937):**
-   - `tools/fix_jumptables.py` resolveu **5.790/5.937 (97,5%)** dos sites `goto L_dispatch;`.
+3. **Jump tables restantes (31/5.937):**
+   - `tools/fix_jumptables.py` resolveu **5.906/5.937 (99,5%)** dos sites `goto L_dispatch;`.
 3. **Limpeza de logs temporários:**
    - `generated/main_100.c`, `generated/main_1867.c`, e logs `[movie]` de `runtime/src/hle_movie.c` quando concluído.
 

@@ -21,7 +21,7 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 - **Language restart:** `nn::oe::ExecuteProgram` restarts cleanly when changing language in-game.
 
 ### Known Issues
-- 160 / 5,937 indirect jump table sites remain unresolved (`tools/fix_jumptables.py` resolved 97.3%).
+- 31 / 5,937 indirect jump table sites remain unresolved (`tools/fix_jumptables.py` resolved 99.5%).
 - Internal 3D render resolution is still controlled by UE5 Switch (`1920x1080` Docked / `1280x720` Handheld with dynamic resolution), upscaled to the window/swapchain resolution via FSR 1.
 
 ## Requirements (Linux x86-64)

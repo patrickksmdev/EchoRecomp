@@ -189,6 +189,11 @@ def parse_cmp_imm(w):
         rn = bits(w, 5, 5)
         imm = bits(w, 10, 12)
         return rn, imm
+    # CCMP (imm) 32/64-bit: e.g. `ccmp w10, #3, #2, eq`
+    if (w & 0x7FE00C10) == 0x7A400800:
+        rn = bits(w, 5, 5)
+        imm = bits(w, 16, 5)
+        return rn, imm
     return None
 
 
@@ -293,35 +298,63 @@ def find_bound(b, fn_start, upto_pc, idx_reg, br_pc, callers, fn_end, max_depth=
         if depth > max_depth or (cur_fn, reg) in visited:
             return None
         visited.add((cur_fn, reg))
-        # First check for direct bitmask AND idx_reg, #(2^k - 1) right before ldr
+        mask_bound = None
+        r = reg
+        # Scan backwards: prefer explicit cmp+b.{hi,hs,ls,lo} over wide bitmask/ubfm bounds
+        # (e.g. `and w8, w0, #0xff; cmp w8, #6; b.hi; and x8, x0, #0xff` must pick 7, not 256).
         for a in range(end_pc - 4, cur_fn - 4, -4):
             w = b.word(a)
+            # Track simple MOV (ORR Wd/Xd, WZR/XZR, Wm/Xm) backwards
+            if (w & 0x7FE0FFE0) == 0x2A0003E0 and (w & 31) == r:
+                r = bits(w, 16, 5)
+                continue
             am = parse_and_imm_small_mask(w)
-            if am and am[0] == reg:
-                return am[1]
+            if am and am[0] == r:
+                if mask_bound is None or am[1] < mask_bound:
+                    mask_bound = am[1]
+                continue
             ub = parse_ubfm_bound(w)
-            if ub and ub[0] == reg:
-                return ub[1]
+            if ub and ub[0] == r:
+                if mask_bound is None or ub[1] < mask_bound:
+                    mask_bound = ub[1]
+                continue
             # Look for cmp reg, #imm followed soon by b.hi / b.hs / b.ls / b.lo
             bc = parse_bcond(w, a)
             if bc and bc[0] in (8, 2, 9, 3):  # HI, HS, LS, LO
-                # find cmp within 4 insns before
-                for ca in range(a - 4, max(cur_fn - 4, a - 20), -4):
+                # find cmp within 15 insns before (prologue stp/mov/add may sit between cmp and b.hi)
+                found_cm = False
+                for ca in range(a - 4, max(cur_fn - 4, a - 64), -4):
                     cw = b.word(ca)
                     cm = parse_cmp_imm(cw)
                     if cm:
                         cr, imm = cm
-                        if cr == reg or depth == 0:
+                        if cr == r or depth == 0:
                             cnt = imm + 1 if bc[0] in (8, 9) else imm
                             if 1 <= cnt <= 1024:
                                 return cnt
+                        found_cm = True
                         break
-        # Check predecessors
+                # If b.hi sits right near chunk entry, the cmp may be in the tail of a predecessor chunk
+                if not found_cm and (a - cur_fn) < 60:
+                    for pred in callers.get(cur_fn, ()):
+                        for ca in range(fn_end[pred] - 4, max(pred - 4, fn_end[pred] - 44), -4):
+                            cw = b.word(ca)
+                            cm = parse_cmp_imm(cw)
+                            if cm:
+                                cr, imm = cm
+                                if cr == r:
+                                    cnt = imm + 1 if bc[0] in (8, 9) else imm
+                                    if 1 <= cnt <= 1024:
+                                        return cnt
+                                break
+        # Check predecessors before falling back to a wide bitmask/ubfm bound
         for pred in callers.get(cur_fn, ()):
-            res = search(pred, fn_end[pred], reg, depth + 1)
+            res = search(pred, fn_end[pred], r, depth + 1)
             if res is not None:
+                if mask_bound is not None:
+                    return min(res, mask_bound)
                 return res
-        return None
+        return mask_bound
 
     return search(fn_start, upto_pc, idx_reg, 0)
 
@@ -331,21 +364,33 @@ def resolve_jt_at(b, fn_start, br_pc, callers, fn_end):
     if not is_br(w_br):
         return None
     rn = bits(w_br, 5, 5)
-    # 1. Find ADD/SUB defining rn within 10 insns before br_pc
+    # 1. Find ADD/SUB defining rn within 19 insns before br_pc (or in predecessor chunk if split right before br)
+    search_fn = fn_start
     add_info = None
-    for a in range(br_pc - 4, max(fn_start - 4, br_pc - 44), -4):
+    for a in range(br_pc - 4, max(fn_start - 4, br_pc - 80), -4):
         w = b.word(a)
         ai = parse_addsub_reg(w)
         if ai and ai[0] == rn:
             add_info = (a, ai)
             break
     if not add_info:
+        for pred in callers.get(fn_start, ()):
+            for a in range(fn_end[pred] - 4, max(pred - 4, fn_end[pred] - 44), -4):
+                w = b.word(a)
+                ai = parse_addsub_reg(w)
+                if ai and ai[0] == rn:
+                    add_info = (a, ai)
+                    search_fn = pred
+                    break
+            if add_info:
+                break
+    if not add_info:
         return None
     add_pc, (_, base_reg, off_reg, is_sub, shift) = add_info
 
     # 2. Find LDR defining off_reg before add_pc
     ldr_info = None
-    for a in range(add_pc - 4, max(fn_start - 4, add_pc - 44), -4):
+    for a in range(add_pc - 4, max(search_fn - 4, add_pc - 44), -4):
         w = b.word(a)
         li = parse_ldr_reg_offset(w)
         if li and li[0] == off_reg:
@@ -356,17 +401,17 @@ def resolve_jt_at(b, fn_start, br_pc, callers, fn_end):
     ldr_pc, (_, tbl_reg, idx_reg, kind, scale) = ldr_info
 
     # 3. Resolve base_reg (ADR/ADRP+ADD)
-    base_addr = resolve_reg_addr(b, fn_start, add_pc, base_reg, callers, fn_end)
+    base_addr = resolve_reg_addr(b, search_fn, add_pc, base_reg, callers, fn_end)
     if base_addr is None or not b.in_text(base_addr):
         return None
 
     # 4. Resolve tbl_reg (ADRP+ADD/ADR)
-    tbl_addr = resolve_reg_addr(b, fn_start, ldr_pc, tbl_reg, callers, fn_end)
+    tbl_addr = resolve_reg_addr(b, search_fn, ldr_pc, tbl_reg, callers, fn_end)
     if tbl_addr is None or not b.in_image(tbl_addr):
         return None
 
     # 5. Find bound count
-    count = find_bound(b, fn_start, ldr_pc, idx_reg, br_pc, callers, fn_end)
+    count = find_bound(b, search_fn, ldr_pc, idx_reg, br_pc, callers, fn_end)
     if count is None:
         return None
 
