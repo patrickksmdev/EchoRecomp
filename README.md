@@ -10,7 +10,7 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 >
 > **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
 
-## Current Status (`v0.4.0`)
+## Current Status (`v0.4.1`)
 
 - **Chapter 1 completed (with all sidequests) with no bugs** on Linux x86-64 (Wayland / X11 + Vulkan).
 - **Audio:** Full 5.1 → stereo SDL2 audio output (`nn::audio::AudioOut`).
@@ -18,6 +18,7 @@ Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) 
 - **Graphics & Performance:** NVN-over-Vulkan with Eden shader recompiler, **internal resolution / supersampling control** (`Auto`, `75%`–`200%`), FSR 1 (`EASU + RCAS`, with `B8G8R8A8_UNORM` swapchain support, `Force Full FSR 1` toggle, and live `FSR Sharpness` slider), sRGB/tonemap fixes, character/Esper FragDepth & fire LOD fixes, and **60 FPS unlock** (`present_interval = 1`).
 - **UI & Customization:** Redesigned Dear ImGui settings overlay (`F1`, `LASRecomp`-inspired sidebar layout with clear descriptions and `Restart` button), borderless fullscreen (`F11` / `Alt+Enter`), window resolution selector (`720p` / `1080p` / `2K` / `4K`), and persistent settings in `$NIER_DATA/echo_settings.ini`.
 - **Mods:** Layered RomFS mod support (`./mods/`) with per-mod toggle and directory merging (useful for UE5 `.pak`/`.ucas`/`.utoc` translation mods).
+- **Gameplay QoL:** New **Gameplay** tab in the `F1` overlay with **Random Encounter Rate** (`0%`–`300%`), **Persistent Battle Cursor Memory** across battles, and **EXP / Gil / Vision XP Rate Multipliers** (`0%`–`300%`).
 - **Language restart:** `nn::oe::ExecuteProgram` restarts cleanly when changing language in-game.
 
 ### Known Issues
@@ -105,6 +106,7 @@ Persistent data (game library, saves, mods, shader caches, and settings) is stor
 ### Overlay Tabs (`F1`)
 - **Video:** Borderless fullscreen, Window Resolution (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`), FPS counter, **Unlock 60 FPS**, **Force Full FSR 1**, **FSR Sharpness** slider, **Internal Resolution** (`Auto`, `75%`–`200%`), and Console Mode (`Docked` / `Handheld`, applies on restart).
 - **Audio:** Master volume slider and mute toggle.
+- **Gameplay:** Random encounter rate (`0%`–`300%`), persistent battle cursor memory across battles, and EXP / Gil / Vision XP rate multipliers (`0%`–`300%`).
 - **Fixes:** Toggles for the Character/Esper FragDepth prepass match fix (`sin_bias_fragdepth`) and Fire Explicit LOD 0.0 fix (`sin_fix_fuego_lod`).
 - **Mods:** View, enable/disable, and reload LayeredFS mods from `$NIER_DATA/mods/` (default: `~/.local/share/echo-recomp/mods/`).
 - **Footer:** Quick **Restart** and **Close** buttons.
