@@ -1876,6 +1876,111 @@ void ue4ss_on_key_down(int sdl_scancode, uint16_t sdl_mod) {
     }
 }
 
+static void push_dir_tree(lua_State *L, const char *dir_path, int depth) {
+    lua_newtable(L);
+    lua_newtable(L); /* __files */
+    int file_idx = 1;
+    DIR *dp = opendir(dir_path);
+    if (dp) {
+        struct dirent *de;
+        char child[2048];
+        struct stat st;
+        while ((de = readdir(dp)) != NULL) {
+            if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+            snprintf(child, sizeof(child), "%s/%s", dir_path, de->d_name);
+            if (stat(child, &st) != 0) continue;
+            if (S_ISDIR(st.st_mode)) {
+                if (depth > 0) {
+                    push_dir_tree(L, child, depth - 1);
+                    lua_setfield(L, -3, de->d_name);
+                } else {
+                    lua_newtable(L);
+                    lua_setfield(L, -3, de->d_name);
+                }
+            } else {
+                lua_newtable(L);
+                lua_pushstring(L, de->d_name);
+                lua_setfield(L, -2, "__name");
+                lua_rawseti(L, -2, file_idx++);
+            }
+        }
+        closedir(dp);
+    }
+    lua_setfield(L, -2, "__files");
+}
+
+static void collect_mod_paks(lua_State *L, const char *mods_dir, int *pak_idx) {
+    DIR *dp = opendir(mods_dir);
+    if (!dp) return;
+    struct dirent *de;
+    char sub[2048];
+    while ((de = readdir(dp)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        const char *rels[2] = { "Paks/~mods", "Paks" };
+        for (int r = 0; r < 2; r++) {
+            snprintf(sub, sizeof(sub), "%s/%s/%s", mods_dir, de->d_name, rels[r]);
+            DIR *pd = opendir(sub);
+            if (!pd) continue;
+            struct dirent *pde;
+            while ((pde = readdir(pd)) != NULL) {
+                if (strcmp(pde->d_name, ".") == 0 || strcmp(pde->d_name, "..") == 0) continue;
+                char pfile[2200];
+                struct stat st;
+                snprintf(pfile, sizeof(pfile), "%s/%s", sub, pde->d_name);
+                if (stat(pfile, &st) == 0 && S_ISREG(st.st_mode)) {
+                    lua_newtable(L);
+                    lua_pushstring(L, pde->d_name);
+                    lua_setfield(L, -2, "__name");
+                    lua_rawseti(L, -2, (*pak_idx)++);
+                }
+            }
+            closedir(pd);
+        }
+    }
+    closedir(dp);
+}
+
+static int l_iterate_game_directories(lua_State *L) {
+    char mods_dir[1024];
+    const char *env_mods = getenv("ECHO_UE4SS_MODS");
+    const char *data = getenv("NIER_DATA");
+    if (env_mods && env_mods[0]) {
+        snprintf(mods_dir, sizeof(mods_dir), "%s", env_mods);
+    } else if (data && data[0]) {
+        snprintf(mods_dir, sizeof(mods_dir), "%s/mods", data);
+    } else {
+        snprintf(mods_dir, sizeof(mods_dir), "./mods");
+    }
+
+    lua_newtable(L); /* root */
+    lua_newtable(L); /* Game */
+
+    /* Game.Binaries.Win64.ue4ss.Mods -> real unified mods_dir */
+    lua_newtable(L); /* Binaries */
+    lua_newtable(L); /* Win64 */
+    lua_newtable(L); /* ue4ss */
+    push_dir_tree(L, mods_dir, 1);
+    lua_setfield(L, -2, "Mods");
+    lua_setfield(L, -2, "ue4ss");
+    lua_setfield(L, -2, "Win64");
+    lua_setfield(L, -2, "Binaries");
+
+    /* Game.Content.Paks["~mods"].__files -> aggregated pak files from <mod>/Paks[~mods] */
+    lua_newtable(L); /* Content */
+    lua_newtable(L); /* Paks */
+    lua_newtable(L); /* ~mods */
+    lua_newtable(L); /* __files */
+    int pak_idx = 1;
+    collect_mod_paks(L, mods_dir, &pak_idx);
+    lua_setfield(L, -2, "__files");
+    lua_setfield(L, -2, "~mods");
+    lua_setfield(L, -2, "Paks");
+    lua_setfield(L, -2, "Content");
+
+    lua_setfield(L, -2, "Game");
+    return 1;
+}
+
 static int l_stub_noop(lua_State *L) {
     (void)L;
     return 0;
@@ -1977,11 +2082,13 @@ static void ue4ss_init_lua_locked(void) {
     lua_pushcfunction(g_L, l_fname_ctor);                lua_setglobal(g_L, "FName");
     lua_pushcfunction(g_L, l_fname_ctor);                lua_setglobal(g_L, "FText");
     lua_pushcfunction(g_L, l_register_keybind);          lua_setglobal(g_L, "RegisterKeyBind");
+    lua_pushcfunction(g_L, l_iterate_game_directories);  lua_setglobal(g_L, "IterateGameDirectories");
     lua_pushcfunction(g_L, l_stub_noop);                 lua_setglobal(g_L, "RegisterLoadMapPreHook");
     lua_pushcfunction(g_L, l_stub_noop);                 lua_setglobal(g_L, "RegisterLoadMapPostHook");
 
-    /* Lua 5.3/5.4 utf8 library polyfill for LuaJIT 2.1 */
+    /* Lua 5.3/5.4 table.unpack and utf8 library polyfills for LuaJIT 2.1 */
     luaL_dostring(g_L,
+        "if not table.unpack then table.unpack = unpack end\n"
         "if not utf8 then\n"
         "  local bit = require('bit')\n"
         "  local band, bor, rshift, lshift = bit.band, bit.bor, bit.rshift, bit.lshift\n"
