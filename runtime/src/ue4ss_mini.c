@@ -144,10 +144,10 @@ static void ue5_obj_full_name(uint64_t obj, char *out, size_t cap) {
     out[0] = '\0';
     if (!ue5_ptr_ok(obj)) return;
 
-    char chain[24][128];
+    char chain[64][128];
     int depth = 0;
     uint64_t cur = obj;
-    while (ue5_ptr_ok(cur) && depth < 24) {
+    while (ue5_ptr_ok(cur) && depth < 64) {
         if (!ue5_obj_name(cur, chain[depth], sizeof(chain[depth]))) break;
         depth++;
         cur = *(const uint64_t *)(uintptr_t)(cur + UOBJ_OUTER_OFF);
@@ -158,11 +158,13 @@ static void ue5_obj_full_name(uint64_t obj, char *out, size_t cap) {
     ue5_obj_class_name(obj, cls, sizeof(cls));
     size_t pos = 0;
     if (cls[0]) {
-        pos += (size_t)snprintf(out + pos, cap - pos, "%s ", cls);
+        int w = snprintf(out + pos, cap - pos, "%s ", cls);
+        if (w > 0) pos += ((size_t)w < cap - pos) ? (size_t)w : (cap - pos - 1);
     }
-    for (int i = depth - 1; i >= 0 && pos < cap; i--) {
+    for (int i = depth - 1; i >= 0 && pos + 1 < cap; i--) {
         const char *sep = (i == depth - 1) ? "" : (i == 0 && depth > 2 ? ":" : ".");
-        pos += (size_t)snprintf(out + pos, cap - pos, "%s%s", sep, chain[i]);
+        int w = snprintf(out + pos, cap - pos, "%s%s", sep, chain[i]);
+        if (w > 0) pos += ((size_t)w < cap - pos) ? (size_t)w : (cap - pos - 1);
     }
 }
 
@@ -1195,7 +1197,7 @@ static int l_uobj_get_fname(lua_State *L) {
     char buf[128] = {0}; ue5_obj_name(check_uobj(L, 1), buf, sizeof(buf)); push_fname_obj(L, buf); return 1;
 }
 static int l_uobj_get_full_name(lua_State *L) {
-    char buf[512] = {0}; ue5_obj_full_name(check_uobj(L, 1), buf, sizeof(buf)); lua_pushstring(L, buf); return 1;
+    char buf[2048] = {0}; ue5_obj_full_name(check_uobj(L, 1), buf, sizeof(buf)); lua_pushstring(L, buf); return 1;
 }
 static int l_uobj_get_class(lua_State *L) {
     uint64_t obj = check_uobj(L, 1);
@@ -1233,7 +1235,7 @@ static int l_uobj_is_a(lua_State *L) {
 }
 static int l_uobj_tostring(lua_State *L) {
     uint64_t obj = check_uobj(L, 1);
-    char buf[512] = {0}; ue5_obj_full_name(obj, buf, sizeof(buf));
+    char buf[2048] = {0}; ue5_obj_full_name(obj, buf, sizeof(buf));
     lua_pushfstring(L, "UObject(%s @ 0x%p)", buf, (void *)(uintptr_t)obj);
     return 1;
 }
