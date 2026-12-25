@@ -363,7 +363,7 @@ static void ue5_run_probe(void) {
 
 #define MAX_PE_HOOKS 64
 #define MAX_NEW_HOOKS 32
-#define MAX_GT_TASKS 128
+#define MAX_GT_TASKS 2048
 
 typedef struct {
     char target_func[128];
@@ -1510,6 +1510,17 @@ static int l_print(lua_State *L) {
     return 0;
 }
 
+static int ue5_is_a_cached(uint64_t obj, const char *target_class, uint64_t *keys, int8_t *vals) {
+    uint64_t cls = *(const uint64_t *)(uintptr_t)(obj + UOBJ_CLASS_OFF);
+    if (!ue5_ptr_ok(cls)) return 0;
+    uint32_t slot = (uint32_t)((cls >> 4) * 0x9e3779b1u) & 511u;
+    if (keys[slot] == cls) return vals[slot];
+    int r = ue5_is_a(obj, target_class) ? 1 : 0;
+    keys[slot] = cls;
+    vals[slot] = (int8_t)r;
+    return r;
+}
+
 static int l_find_all_of(lua_State *L) {
     const char *cls_name = luaL_checkstring(L, 1);
     lua_newtable(L);
@@ -1517,13 +1528,16 @@ static int l_find_all_of(lua_State *L) {
     int32_t num_elems = *(const int32_t *)(uintptr_t)(UE5_GUOBJECTARRAY + 0x24ull);
     if (!ue5_ptr_ok(objects) || num_elems <= 0) return 1;
     if (num_elems > 500000) num_elems = 500000;
+    uint64_t ckeys[512];
+    int8_t cvals[512];
+    memset(ckeys, 0, sizeof(ckeys));
     int out_idx = 1;
     for (int32_t i = 0; i < num_elems; i++) {
         uint64_t chunk = *(const uint64_t *)(uintptr_t)(objects + (uint64_t)((uint32_t)i >> 16) * 8ull);
         if (!ue5_ptr_ok(chunk)) continue;
         uint64_t obj = *(const uint64_t *)(uintptr_t)(chunk + (uint64_t)((uint32_t)i & 0xffffu) * 0x18ull);
         if (!ue5_ptr_ok(obj)) continue;
-        if (ue5_is_a(obj, cls_name)) {
+        if (ue5_is_a_cached(obj, cls_name, ckeys, cvals)) {
             push_uobj(L, obj);
             lua_rawseti(L, -2, out_idx++);
         }
@@ -1537,6 +1551,9 @@ static int l_find_first_of(lua_State *L) {
     int32_t num_elems = *(const int32_t *)(uintptr_t)(UE5_GUOBJECTARRAY + 0x24ull);
     if (ue5_ptr_ok(objects) && num_elems > 0) {
         if (num_elems > 500000) num_elems = 500000;
+        uint64_t ckeys[512];
+        int8_t cvals[512];
+        memset(ckeys, 0, sizeof(ckeys));
         for (int32_t i = 0; i < num_elems; i++) {
             uint64_t chunk = *(const uint64_t *)(uintptr_t)(objects + (uint64_t)((uint32_t)i >> 16) * 8ull);
             if (!ue5_ptr_ok(chunk)) continue;
@@ -1544,7 +1561,7 @@ static int l_find_first_of(lua_State *L) {
             if (!ue5_ptr_ok(obj)) continue;
             uint32_t flags = *(const uint32_t *)(uintptr_t)(obj + UOBJ_FLAGS_OFF);
             if (flags & 0x10u) continue; /* Skip RF_ClassDefaultObject (Default__*) */
-            if (ue5_is_a(obj, cls_name)) {
+            if (ue5_is_a_cached(obj, cls_name, ckeys, cvals)) {
                 push_uobj(L, obj);
                 return 1;
             }
@@ -1713,6 +1730,7 @@ static void queue_gt_task_ex(lua_State *L, int fn_idx, uint64_t delay_ms, uint64
             return;
         }
     }
+    LOG("[ue4ss] WARNING: g_gt_tasks full (%d), task dropped!\n", MAX_GT_TASKS);
 }
 
 static void queue_gt_task(lua_State *L, int fn_idx, uint64_t delay_ms) {
