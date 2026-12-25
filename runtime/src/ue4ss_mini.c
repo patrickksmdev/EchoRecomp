@@ -19,6 +19,7 @@
 #define UE5_FNAMEPOOL        (MAIN_BASE + 0x07c54940ull)
 #define UE5_FNAMEPOOL_GUARD  (MAIN_BASE + 0x07c6f910ull)
 #define UE5_PROCESSEVENT     (MAIN_BASE + 0x00472d10ull)
+#define UE5_FFRAME_STEP      (MAIN_BASE + 0x00470e14ull) /* FFrame::Step(Stack, Context, Result) */
 #define UE5_STATIC_CONSTRUCT (MAIN_BASE + 0x00498f30ull)
 #define UE5_FMEMORY_MALLOC   (MAIN_BASE + 0x000b7040ull) /* FMemory::Malloc(Count, Alignment) */
 #define UE5_FMEMORY_FREE     (MAIN_BASE + 0x000b70f8ull) /* FMemory::Free(Original) */
@@ -33,6 +34,7 @@
 #define USTR_SUPER_OFF       0x40ull
 #define USTR_CHILDREN_OFF    0x48ull
 #define USTR_CHILDPROPS_OFF  0x50ull
+#define UCLASS_INTERFACES_OFF 0x228ull /* Confirmed @ 0x71003110cc (UClass::ImplementsInterface) */
 #define UFUNC_FLAGS_OFF      0xb0ull
 #define UFUNC_NUMPARMS_OFF   0xb4ull
 #define UFUNC_PARMSSIZE_OFF  0xb6ull
@@ -52,8 +54,10 @@
 #define CPF_PARM             0x0000000000000080ull
 #define CPF_OUTPARM          0x0000000000000100ull
 #define CPF_RETURNPARM       0x0000000000000400ull
+#define FUNC_NATIVE          0x00000400u
 
 volatile int g_ue4ss_hook_active = 0;
+volatile int g_ue4ss_native_hook_count = 0;
 
 static uint64_t ue5_now_ns(void) {
     struct timespec ts;
@@ -264,6 +268,26 @@ static uint64_t ue5_find_function(uint64_t uclass, const char *func_name) {
             child = *(const uint64_t *)(uintptr_t)(child + UFIELD_NEXT_OFF);
         }
         if (found) break;
+        /* Also search implemented UInterfaces (UClass::Interfaces TArray<FImplementedInterface>, stride 0x10). */
+        uint64_t ifaces_data = *(const uint64_t *)(uintptr_t)(cur + UCLASS_INTERFACES_OFF);
+        int32_t ifaces_num = *(const int32_t *)(uintptr_t)(cur + UCLASS_INTERFACES_OFF + 8ull);
+        if (ue5_ptr_ok(ifaces_data) && ifaces_num > 0 && ifaces_num <= 64) {
+            for (int32_t k = 0; k < ifaces_num && !found; k++) {
+                uint64_t icls = *(const uint64_t *)(uintptr_t)(ifaces_data + (uint64_t)k * 0x10ull);
+                for (int idepth = 0; idepth < 8 && ue5_ptr_ok(icls) && !found; idepth++) {
+                    uint64_t ichild = *(const uint64_t *)(uintptr_t)(icls + USTR_CHILDREN_OFF);
+                    for (int n = 0; n < 256 && ue5_ptr_ok(ichild); n++) {
+                        if (ue5_obj_name(ichild, name, sizeof(name)) && strcmp(name, func_name) == 0) {
+                            found = ichild;
+                            break;
+                        }
+                        ichild = *(const uint64_t *)(uintptr_t)(ichild + UFIELD_NEXT_OFF);
+                    }
+                    icls = *(const uint64_t *)(uintptr_t)(icls + USTR_SUPER_OFF);
+                }
+            }
+            if (found) break;
+        }
         cur = *(const uint64_t *)(uintptr_t)(cur + USTR_SUPER_OFF);
     }
     if (strlen(func_name) < sizeof(ce->name)) {
@@ -342,6 +366,8 @@ static void ue5_run_probe(void) {
 typedef struct {
     char target_func[128];
     char target_class[128];
+    uint64_t func_obj;
+    uint64_t native_pc;
     int lua_ref;
     int active;
 } PeHook;
@@ -389,22 +415,42 @@ typedef struct {
 static Ue4ssRingEntry g_ue4ss_ring[UE4SS_RING_SIZE];
 static volatile uint32_t g_ue4ss_ring_idx = 0;
 
+static Ue4ssRingEntry g_ue4ss_pe_ring[16];
+static volatile uint32_t g_ue4ss_pe_ring_idx = 0;
+
 static void ue4ss_ring_log(const char *msg) {
     uint32_t i = __atomic_fetch_add(&g_ue4ss_ring_idx, 1u, __ATOMIC_RELAXED) % UE4SS_RING_SIZE;
     snprintf(g_ue4ss_ring[i].msg, sizeof(g_ue4ss_ring[i].msg), "%s", msg ? msg : "");
 }
 
+static void ue4ss_pe_ring_log(const char *msg) {
+    uint32_t i = __atomic_fetch_add(&g_ue4ss_pe_ring_idx, 1u, __ATOMIC_RELAXED) & 15u;
+    snprintf(g_ue4ss_pe_ring[i].msg, sizeof(g_ue4ss_pe_ring[i].msg), "%s", msg ? msg : "");
+}
+
 void ue4ss_dump_ring(void) {
     uint32_t total = g_ue4ss_ring_idx;
-    if (total == 0) return;
-    uint32_t count = (total < UE4SS_RING_SIZE) ? total : UE4SS_RING_SIZE;
-    uint32_t start = total - count;
-    fprintf(stderr, "=== Last %u UE4SS calls ===\n", count);
-    for (uint32_t k = 0; k < count; k++) {
-        uint32_t slot = (start + k) % UE4SS_RING_SIZE;
-        fprintf(stderr, "  [%u] %s\n", start + k, g_ue4ss_ring[slot].msg);
+    if (total > 0) {
+        uint32_t count = (total < UE4SS_RING_SIZE) ? total : UE4SS_RING_SIZE;
+        uint32_t start = total - count;
+        fprintf(stderr, "=== Last %u UE4SS calls ===\n", count);
+        for (uint32_t k = 0; k < count; k++) {
+            uint32_t slot = (start + k) % UE4SS_RING_SIZE;
+            fprintf(stderr, "  [%u] %s\n", start + k, g_ue4ss_ring[slot].msg);
+        }
+        fprintf(stderr, "===========================\n");
     }
-    fprintf(stderr, "===========================\n");
+    uint32_t pe_total = g_ue4ss_pe_ring_idx;
+    if (pe_total > 0) {
+        uint32_t count = (pe_total < 16u) ? pe_total : 16u;
+        uint32_t start = pe_total - count;
+        fprintf(stderr, "=== Last %u ProcessEvents ===\n", count);
+        for (uint32_t k = 0; k < count; k++) {
+            uint32_t slot = (start + k) & 15u;
+            fprintf(stderr, "  [%u] %s\n", start + k, g_ue4ss_pe_ring[slot].msg);
+        }
+        fprintf(stderr, "=============================\n");
+    }
 }
 
 static void push_uobj(lua_State *L, uint64_t obj) {
@@ -543,11 +589,12 @@ static void push_ftext(lua_State *L, uint64_t addr) {
             if (ue5_ptr_ok(s_ktl_cdo) && ue5_ptr_ok(s_conv_fn) && g_cur_cpu) {
                 uint16_t parms_size = *(const uint16_t *)(uintptr_t)(s_conv_fn + UFUNC_PARMSSIZE_OFF);
                 uint16_t ret_off = *(const uint16_t *)(uintptr_t)(s_conv_fn + UFUNC_RETOFF_OFF);
-                if (parms_size >= 0x20 && ret_off < parms_size) {
+                if (parms_size >= 0x20 && ret_off >= 0x10 && ret_off < parms_size) {
                     uint8_t parms[0x80];
                     memset(parms, 0, sizeof(parms));
                     if (parms_size <= sizeof(parms)) {
-                        memcpy(parms, (const void *)(uintptr_t)addr, 0x18);
+                        /* FText is 16 bytes (0x10): copying 0x18 would overwrite ReturnValue.Data at +0x10. */
+                        memcpy(parms, (const void *)(uintptr_t)addr, 0x10);
                         int prev_in = g_in_lua;
                         g_in_lua = 1;
                         call_guest_fn(UE5_PROCESSEVENT, s_ktl_cdo, s_conv_fn, (uint64_t)(uintptr_t)parms, NULL);
@@ -709,10 +756,18 @@ static int ue5_make_ftext_from_str(const char *s, uint8_t out_ftext[0x18]) {
             s_conv_fn = ue5_find_function(cls, "Conv_StringToText");
         }
     }
-    if (!ue5_ptr_ok(s_ktl_cdo) || !ue5_ptr_ok(s_conv_fn)) return 0;
+    if (!ue5_ptr_ok(s_ktl_cdo) || !ue5_ptr_ok(s_conv_fn)) {
+        LOG("[ue4ss-dbg] Conv_StringToText missing: cdo=0x%llx fn=0x%llx\n",
+            (unsigned long long)s_ktl_cdo, (unsigned long long)s_conv_fn);
+        return 0;
+    }
     uint16_t parms_size = *(const uint16_t *)(uintptr_t)(s_conv_fn + UFUNC_PARMSSIZE_OFF);
     uint16_t ret_off = *(const uint16_t *)(uintptr_t)(s_conv_fn + UFUNC_RETOFF_OFF);
-    if (parms_size < 0x20 || ret_off == 0xffffu || ret_off + 0x10 > parms_size || parms_size > 0x80) return 0;
+    if (parms_size < 0x20 || ret_off == 0xffffu || ret_off + 0x10 > parms_size || parms_size > 0x80) {
+        LOG("[ue4ss-dbg] Conv_StringToText bad layout: parms=%u ret=%u\n",
+            (unsigned)parms_size, (unsigned)ret_off);
+        return 0;
+    }
 
     const char *str = s ? s : "";
     size_t slen = strlen(str);
@@ -771,6 +826,36 @@ static void write_prop_value(lua_State *L, int val_idx, uint64_t prop, uint64_t 
         } else {
             *(uint64_t *)(uintptr_t)addr = 0ull;
         }
+    } else if (strcmp(pcls, "InterfaceProperty") == 0) {
+        /* FScriptInterface layout: { UObject* ObjectPointer; void* InterfacePointer; } */
+        uint64_t obj = 0ull;
+        if (lua_isuserdata(L, val_idx)) {
+            UObjUD *ud = (UObjUD *)luaL_testudata(L, val_idx, "UE4SS_UObject");
+            if (ud) obj = ud->obj;
+        }
+        *(uint64_t *)(uintptr_t)addr = obj;
+        uint64_t iface_ptr = 0ull;
+        if (ue5_ptr_ok(obj)) {
+            uint64_t want_iface = *(const uint64_t *)(uintptr_t)(prop + 0x70ull);
+            uint64_t cur = *(const uint64_t *)(uintptr_t)(obj + UOBJ_CLASS_OFF);
+            for (int depth = 0; depth < 32 && ue5_ptr_ok(cur) && !iface_ptr; depth++) {
+                uint64_t idata = *(const uint64_t *)(uintptr_t)(cur + UCLASS_INTERFACES_OFF);
+                int32_t inum = *(const int32_t *)(uintptr_t)(cur + UCLASS_INTERFACES_OFF + 8ull);
+                if (ue5_ptr_ok(idata) && inum > 0 && inum <= 64) {
+                    for (int32_t k = 0; k < inum; k++) {
+                        uint64_t ic = *(const uint64_t *)(uintptr_t)(idata + (uint64_t)k * 0x10ull);
+                        if (ic == want_iface) {
+                            int32_t poff = *(const int32_t *)(uintptr_t)(idata + (uint64_t)k * 0x10ull + 8ull);
+                            uint8_t by_k2 = *(const uint8_t *)(uintptr_t)(idata + (uint64_t)k * 0x10ull + 12ull);
+                            if (!by_k2 && poff >= 0) iface_ptr = obj + (uint64_t)poff;
+                            break;
+                        }
+                    }
+                }
+                cur = *(const uint64_t *)(uintptr_t)(cur + USTR_SUPER_OFF);
+            }
+        }
+        *(uint64_t *)(uintptr_t)(addr + 8ull) = iface_ptr;
     } else if (strcmp(pcls, "StrProperty") == 0 && lua_isstring(L, val_idx)) {
         /* Allocate temporary UFunction FString args with UE5's own FMemory::Malloc so
          * FMallocBinned2::Free never aborts if an exec* thunk frees a by-value FString. */
@@ -793,7 +878,8 @@ static void write_prop_value(lua_State *L, int val_idx, uint64_t prop, uint64_t 
             (void)tmp_wstr_out;
         }
     } else if (strcmp(pcls, "TextProperty") == 0) {
-        if (!tmp_wstr_out) return;
+        /* ue5_make_ftext_from_str uses UE5's own Conv_StringToText, so writing directly
+         * to live UObject/UStruct TextProperty fields is safe even when tmp_wstr_out is NULL. */
         const char *s = "";
         if (lua_isstring(L, val_idx)) {
             s = lua_tostring(L, val_idx);
@@ -803,7 +889,10 @@ static void write_prop_value(lua_State *L, int val_idx, uint64_t prop, uint64_t 
             lua_pop(L, 1);
         }
         uint8_t ft[0x18];
-        if (ue5_make_ftext_from_str(s, ft)) {
+        int ok = ue5_make_ftext_from_str(s, ft);
+        if (!ok) {
+            LOG("[ue4ss-dbg] ue5_make_ftext_from_str FAILED for '%s'!\n", s ? s : "(null)");
+        } else {
             memcpy((void *)(uintptr_t)addr, ft, 0x10);
         }
     } else if (strcmp(pcls, "StructProperty") == 0 && lua_isuserdata(L, val_idx)) {
@@ -1018,6 +1107,21 @@ static int l_ufunc_call(lua_State *L) {
         ue5_field_class_name(ret_prop, rpcls, sizeof(rpcls));
         if (strcmp(rpcls, "StructProperty") == 0) {
             push_struct_copy(L, ret_prop, (uint64_t)(uintptr_t)(parms + ret_off));
+        } else if (strcmp(rpcls, "ArrayProperty") == 0) {
+            uint64_t inner = *(const uint64_t *)(uintptr_t)(ret_prop + 0x70ull);
+            if (!ue5_ptr_ok(inner)) inner = *(const uint64_t *)(uintptr_t)(ret_prop + 0x78ull);
+            if (ue5_ptr_ok(inner)) {
+                /* Copy the 16-byte TArray header inline so it does not dangle after free(parms). */
+                uint64_t *ud = (uint64_t *)lua_newuserdata(L, sizeof(uint64_t) * 2 + 16);
+                uint8_t *hdr = (uint8_t *)(ud + 2);
+                memcpy(hdr, parms + ret_off, 16);
+                ud[0] = (uint64_t)(uintptr_t)hdr;
+                ud[1] = inner;
+                luaL_getmetatable(L, "UE4SS_Array");
+                lua_setmetatable(L, -2);
+            } else {
+                lua_pushnil(L);
+            }
         } else {
             push_prop_value(L, ret_prop, (uint64_t)(uintptr_t)(parms + ret_off));
         }
@@ -1488,8 +1592,39 @@ static int l_register_hook(lua_State *L) {
     lua_pushvalue(L, 2);
     h->lua_ref = luaL_ref(L, LUA_REGISTRYINDEX);
     h->active = 1;
+    /* Also resolve native UFunction::Func pointer so RegisterHook intercepts EX_CallMath / direct exec* calls. */
+    if (h->target_class[0] && h->target_func[0]) {
+        uint64_t objects = *(const uint64_t *)(uintptr_t)(UE5_GUOBJECTARRAY + 0x10ull);
+        int32_t num_elems = *(const int32_t *)(uintptr_t)(UE5_GUOBJECTARRAY + 0x24ull);
+        char fnm[128], onm[128];
+        if (ue5_ptr_ok(objects) && num_elems > 0) {
+            int32_t limit = (num_elems > 500000) ? 500000 : num_elems;
+            for (int32_t i = 0; i < limit; i++) {
+                uint64_t chunk = *(const uint64_t *)(uintptr_t)(objects + (uint64_t)((uint32_t)i >> 16) * 8ull);
+                if (!ue5_ptr_ok(chunk)) continue;
+                uint64_t obj = *(const uint64_t *)(uintptr_t)(chunk + (uint64_t)((uint32_t)i & 0xffffu) * 0x18ull);
+                if (!ue5_ptr_ok(obj)) continue;
+                if (!ue5_obj_name(obj, fnm, sizeof(fnm)) || strcmp(fnm, h->target_func) != 0) continue;
+                uint64_t outer = *(const uint64_t *)(uintptr_t)(obj + UOBJ_OUTER_OFF);
+                if (!ue5_ptr_ok(outer) || !ue5_obj_name(outer, onm, sizeof(onm)) || strcmp(onm, h->target_class) != 0) continue;
+                uint32_t fflags = *(const uint32_t *)(uintptr_t)(obj + UFUNC_FLAGS_OFF);
+                uint64_t nfn = *(const uint64_t *)(uintptr_t)(obj + UFUNC_FUNC_OFF);
+                if ((fflags & FUNC_NATIVE) && ue5_data_ptr_ok(nfn) && (nfn & 3ull) == 0ull && nfn != UE5_PROCESSEVENT) {
+                    h->func_obj = obj;
+                    h->native_pc = nfn;
+                    g_ue4ss_native_hook_count++;
+                }
+                break;
+            }
+        }
+    }
     g_ue4ss_hook_active = 1;
-    LOG("[ue4ss] RegisterHook '%s:%s' (slot %d)\n", h->target_class, h->target_func, g_hook_count - 1);
+    if (h->native_pc) {
+        LOG("[ue4ss] RegisterHook '%s:%s' (slot %d, native=0x%llx)\n",
+            h->target_class, h->target_func, g_hook_count - 1, (unsigned long long)h->native_pc);
+    } else {
+        LOG("[ue4ss] RegisterHook '%s:%s' (slot %d)\n", h->target_class, h->target_func, g_hook_count - 1);
+    }
     return 0;
 }
 
@@ -1790,6 +1925,9 @@ int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn) {
                 }
             }
             if (func_name[0]) {
+                char pbuf[192];
+                snprintf(pbuf, sizeof(pbuf), "PE %s:%s", cls_name[0] ? cls_name : "?", func_name);
+                ue4ss_pe_ring_log(pbuf);
                 uint64_t parms_ptr = c->x[2];
                 for (int i = 0; i < g_hook_count; i++) {
                     PeHook *h = &g_hooks[i];
@@ -1831,10 +1969,120 @@ int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn) {
     return 1;
 }
 
+int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn) {
+    if (g_in_lua || !g_game_tid_set || !pthread_equal(pthread_self(), g_game_tid)) {
+        return 0;
+    }
+    int matched_idx = -1;
+    for (int i = 0; i < g_hook_count; i++) {
+        if (g_hooks[i].active && g_hooks[i].native_pc == pc) {
+            matched_idx = i;
+            break;
+        }
+    }
+    if (matched_idx < 0) return 0;
+
+    uint64_t ctx = c->x[0];
+    uint64_t stack = c->x[1];
+    uint64_t func = g_hooks[matched_idx].func_obj;
+    if (!ue5_ptr_ok(stack) || !ue5_ptr_ok(func)) return 0;
+
+    uint64_t orig_code = *(const uint64_t *)(uintptr_t)(stack + 0x20ull);
+    uint64_t orig_locals = *(const uint64_t *)(uintptr_t)(stack + 0x28ull);
+    uint64_t orig_pchain = *(const uint64_t *)(uintptr_t)(stack + 0x88ull);
+    uint16_t psz = *(const uint16_t *)(uintptr_t)(func + UFUNC_PARMSSIZE_OFF);
+
+    uint8_t stack_parms[256];
+    uint64_t parms_addr = orig_locals;
+    uint64_t after_code = orig_code;
+    int stepped = 0;
+
+    if (orig_code != 0ull && psz > 0 && psz <= sizeof(stack_parms)) {
+        memset(stack_parms, 0, psz);
+        Cpu *prev_cpu = g_cur_cpu;
+        g_cur_cpu = c;
+        g_in_lua = 1;
+        uint64_t prop = *(const uint64_t *)(uintptr_t)(func + USTR_CHILDPROPS_OFF);
+        for (int p = 0; p < 16 && ue5_ptr_ok(prop); p++) {
+            uint64_t fl = *(const uint64_t *)(uintptr_t)(prop + FPROP_FLAGS_OFF);
+            if ((fl & CPF_PARM) && !(fl & CPF_RETURNPARM)) {
+                int32_t off = *(const int32_t *)(uintptr_t)(prop + FPROP_OFFSET_OFF);
+                if (off >= 0 && off < (int32_t)psz) {
+                    call_guest_fn(UE5_FFRAME_STEP, stack, ctx, (uint64_t)(uintptr_t)(stack_parms + off), NULL);
+                }
+            }
+            prop = *(const uint64_t *)(uintptr_t)(prop + FFIELD_NEXT_OFF);
+        }
+        g_in_lua = 0;
+        g_cur_cpu = prev_cpu;
+
+        after_code = *(const uint64_t *)(uintptr_t)(stack + 0x20ull);
+        if (ue5_data_ptr_ok(after_code) && *(const uint8_t *)(uintptr_t)after_code == 0x16u) {
+            after_code++; /* EX_EndFunctionParms */
+        }
+        parms_addr = (uint64_t)(uintptr_t)stack_parms;
+        stepped = 1;
+    }
+
+    if (ue5_data_ptr_ok(parms_addr)) {
+        pthread_mutex_lock(&g_lua_mu);
+        if (g_L) {
+            Cpu *prev_cpu = g_cur_cpu;
+            g_cur_cpu = c;
+            g_in_lua = 1;
+            for (int i = 0; i < g_hook_count; i++) {
+                PeHook *h = &g_hooks[i];
+                if (!h->active || h->native_pc != pc) continue;
+                lua_rawgeti(g_L, LUA_REGISTRYINDEX, h->lua_ref);
+                push_uobj(g_L, ctx);
+                int nargs = 1;
+                uint64_t prop = *(const uint64_t *)(uintptr_t)(func + USTR_CHILDPROPS_OFF);
+                for (int p = 0; p < 8 && ue5_ptr_ok(prop); p++) {
+                    uint64_t fl = *(const uint64_t *)(uintptr_t)(prop + FPROP_FLAGS_OFF);
+                    if ((fl & CPF_PARM) && !(fl & CPF_RETURNPARM)) {
+                        int32_t off = *(const int32_t *)(uintptr_t)(prop + FPROP_OFFSET_OFF);
+                        if (off >= 0 && off < (int32_t)psz) {
+                            push_prop_value(g_L, prop, parms_addr + (uint64_t)off);
+                            nargs++;
+                        }
+                    }
+                    prop = *(const uint64_t *)(uintptr_t)(prop + FFIELD_NEXT_OFF);
+                }
+                if (lua_pcall(g_L, nargs, 0, 0) != 0) {
+                    LOG("[ue4ss] native hook ERROR (%s:%s): %s\n",
+                        h->target_class, h->target_func, lua_tostring(g_L, -1));
+                    lua_pop(g_L, 1);
+                }
+            }
+            g_in_lua = 0;
+            g_cur_cpu = prev_cpu;
+        }
+        pthread_mutex_unlock(&g_lua_mu);
+    }
+
+    if (stepped) {
+        *(uint64_t *)(uintptr_t)(stack + 0x20ull) = 0ull;
+        *(uint64_t *)(uintptr_t)(stack + 0x28ull) = parms_addr;
+        *(uint64_t *)(uintptr_t)(stack + 0x88ull) = *(const uint64_t *)(uintptr_t)(func + USTR_CHILDPROPS_OFF);
+        orig_fn(c);
+        *(uint64_t *)(uintptr_t)(stack + 0x20ull) = after_code;
+        *(uint64_t *)(uintptr_t)(stack + 0x28ull) = orig_locals;
+        *(uint64_t *)(uintptr_t)(stack + 0x88ull) = orig_pchain;
+    } else {
+        orig_fn(c);
+    }
+    return 1;
+}
+
 #else
 
 int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn) {
     (void)c; (void)orig_fn;
+    return 0;
+}
+
+int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn) {
+    (void)c; (void)pc; (void)orig_fn;
     return 0;
 }
 

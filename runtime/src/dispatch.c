@@ -2980,6 +2980,13 @@ void rt_dispatch(Cpu *c) {
             if (ue4ss_on_process_event(c, fn)) return;
         }
     }
+    {
+        extern volatile int g_ue4ss_native_hook_count;
+        if (__builtin_expect(g_ue4ss_native_hook_count > 0, 0)) {
+            extern int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn);
+            if (ue4ss_on_native_hook(c, pc, fn)) return;
+        }
+    }
     fn(c);
 }
 
