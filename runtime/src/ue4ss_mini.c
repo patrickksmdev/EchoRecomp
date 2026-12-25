@@ -194,7 +194,7 @@ static int ue5_field_class_name(uint64_t field, char *out, size_t cap) {
     return ue5_decode_fname(idx, out, cap);
 }
 
-#define REFLECT_CACHE_CAP 512
+#define REFLECT_CACHE_CAP 4096
 
 typedef struct {
     uint64_t ustruct;
@@ -1510,14 +1510,25 @@ static int l_print(lua_State *L) {
     return 0;
 }
 
+#define IS_A_CACHE_CAP 2048
+
 static int ue5_is_a_cached(uint64_t obj, const char *target_class, uint64_t *keys, int8_t *vals) {
     uint64_t cls = *(const uint64_t *)(uintptr_t)(obj + UOBJ_CLASS_OFF);
     if (!ue5_ptr_ok(cls)) return 0;
-    uint32_t slot = (uint32_t)((cls >> 4) * 0x9e3779b1u) & 511u;
-    if (keys[slot] == cls) return vals[slot];
+    uint32_t base = (uint32_t)((cls >> 4) * 0x9e3779b1u) & (IS_A_CACHE_CAP - 1u);
+    for (uint32_t p = 0; p < 4u; p++) {
+        uint32_t slot = (base + p) & (IS_A_CACHE_CAP - 1u);
+        if (keys[slot] == cls) return vals[slot];
+        if (keys[slot] == 0ull) {
+            int r = ue5_is_a(obj, target_class) ? 1 : 0;
+            keys[slot] = cls;
+            vals[slot] = (int8_t)r;
+            return r;
+        }
+    }
     int r = ue5_is_a(obj, target_class) ? 1 : 0;
-    keys[slot] = cls;
-    vals[slot] = (int8_t)r;
+    keys[base] = cls;
+    vals[base] = (int8_t)r;
     return r;
 }
 
@@ -1528,8 +1539,8 @@ static int l_find_all_of(lua_State *L) {
     int32_t num_elems = *(const int32_t *)(uintptr_t)(UE5_GUOBJECTARRAY + 0x24ull);
     if (!ue5_ptr_ok(objects) || num_elems <= 0) return 1;
     if (num_elems > 500000) num_elems = 500000;
-    uint64_t ckeys[512];
-    int8_t cvals[512];
+    uint64_t ckeys[IS_A_CACHE_CAP];
+    int8_t cvals[IS_A_CACHE_CAP];
     memset(ckeys, 0, sizeof(ckeys));
     int out_idx = 1;
     for (int32_t i = 0; i < num_elems; i++) {
@@ -1551,8 +1562,8 @@ static int l_find_first_of(lua_State *L) {
     int32_t num_elems = *(const int32_t *)(uintptr_t)(UE5_GUOBJECTARRAY + 0x24ull);
     if (ue5_ptr_ok(objects) && num_elems > 0) {
         if (num_elems > 500000) num_elems = 500000;
-        uint64_t ckeys[512];
-        int8_t cvals[512];
+        uint64_t ckeys[IS_A_CACHE_CAP];
+        int8_t cvals[IS_A_CACHE_CAP];
         memset(ckeys, 0, sizeof(ckeys));
         for (int32_t i = 0; i < num_elems; i++) {
             uint64_t chunk = *(const uint64_t *)(uintptr_t)(objects + (uint64_t)((uint32_t)i >> 16) * 8ull);
@@ -1990,11 +2001,25 @@ int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn) {
                     g_gt_tasks[i].due_ns = ue5_now_ns() + iv;
                 }
             }
-            if (func_name[0] && (strcmp(func_name, "Construct") == 0 || strcmp(func_name, "OnInitialized") == 0)) {
+            if (g_new_hook_count > 0 && func_name[0] &&
+                (strcmp(func_name, "Construct") == 0 || strcmp(func_name, "OnInitialized") == 0)) {
+                /* Decode class inheritance chain once per Construct/OnInitialized instead of per hook. */
+                char super_names[16][128];
+                int super_n = 0;
+                uint64_t cur_cls = *(const uint64_t *)(uintptr_t)(obj + UOBJ_CLASS_OFF);
+                while (super_n < 16 && ue5_ptr_ok(cur_cls)) {
+                    if (!ue5_obj_name(cur_cls, super_names[super_n], sizeof(super_names[0]))) break;
+                    super_n++;
+                    cur_cls = *(const uint64_t *)(uintptr_t)(cur_cls + USTR_SUPER_OFF);
+                }
                 for (int i = 0; i < g_new_hook_count; i++) {
                     NewObjHook *nh = &g_new_hooks[i];
                     if (!nh->active || !cls_name[0]) continue;
-                    if (strcmp(nh->target_class, cls_name) != 0 && !ue5_is_a(obj, nh->target_class)) continue;
+                    int match = 0;
+                    for (int s = 0; s < super_n; s++) {
+                        if (strcmp(nh->target_class, super_names[s]) == 0) { match = 1; break; }
+                    }
+                    if (!match) continue;
                     lua_rawgeti(g_L, LUA_REGISTRYINDEX, nh->lua_ref);
                     push_uobj(g_L, obj);
                     if (lua_pcall(g_L, 1, 0, 0) != 0) {
