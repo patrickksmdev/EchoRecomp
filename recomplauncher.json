@@ -2,7 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "Final Fantasy Resonance (EchoRecomp)",
-  "repo": "patrickksmdev/EchoRecomp",
+  "repo": "patrickksmdev/echo-recomp",
   "inputs": [
     {
       "id": "game",
