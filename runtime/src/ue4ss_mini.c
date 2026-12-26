@@ -1196,6 +1196,53 @@ static int ue5_uobj_index_alive(uint64_t obj, int32_t idx) {
     return ue5_obj_alive(obj);
 }
 
+extern const uint8_t *SDL_GetKeyboardState(int *numkeys);
+
+static int ue5_keyname_to_scancode(const char *k) {
+    if (!k || !k[0]) return -1;
+    /* Single ASCII letter A..Z */
+    if (k[1] == '\0' && k[0] >= 'A' && k[0] <= 'Z') return 4 + (k[0] - 'A');
+    /* F1..F12 */
+    if (k[0] == 'F' && k[1] >= '1' && k[1] <= '9') {
+        int n = atoi(k + 1);
+        if (n >= 1 && n <= 12) return 58 + (n - 1);
+    }
+    /* Digits Zero..Nine */
+    if (strcmp(k, "One") == 0)   return 30;
+    if (strcmp(k, "Two") == 0)   return 31;
+    if (strcmp(k, "Three") == 0) return 32;
+    if (strcmp(k, "Four") == 0)  return 33;
+    if (strcmp(k, "Five") == 0)  return 34;
+    if (strcmp(k, "Six") == 0)   return 35;
+    if (strcmp(k, "Seven") == 0) return 36;
+    if (strcmp(k, "Eight") == 0) return 37;
+    if (strcmp(k, "Nine") == 0)  return 38;
+    if (strcmp(k, "Zero") == 0)  return 39;
+    /* Modifiers & navigation */
+    if (strcmp(k, "LeftControl") == 0)  return 224;
+    if (strcmp(k, "LeftShift") == 0)    return 225;
+    if (strcmp(k, "LeftAlt") == 0)      return 226;
+    if (strcmp(k, "RightControl") == 0) return 228;
+    if (strcmp(k, "RightShift") == 0)   return 229;
+    if (strcmp(k, "RightAlt") == 0)     return 230;
+    if (strcmp(k, "Enter") == 0)        return 40;
+    if (strcmp(k, "Escape") == 0)       return 41;
+    if (strcmp(k, "BackSpace") == 0)    return 42;
+    if (strcmp(k, "Tab") == 0)          return 43;
+    if (strcmp(k, "SpaceBar") == 0)     return 44;
+    if (strcmp(k, "Right") == 0)        return 79;
+    if (strcmp(k, "Left") == 0)         return 80;
+    if (strcmp(k, "Down") == 0)         return 81;
+    if (strcmp(k, "Up") == 0)           return 82;
+    if (strcmp(k, "Insert") == 0)       return 73;
+    if (strcmp(k, "Home") == 0)         return 74;
+    if (strcmp(k, "PageUp") == 0)       return 75;
+    if (strcmp(k, "Delete") == 0)       return 76;
+    if (strcmp(k, "End") == 0)          return 77;
+    if (strcmp(k, "PageDown") == 0)     return 78;
+    return -1;
+}
+
 static int l_ufunc_call(lua_State *L) {
     UFuncUD *fd = (UFuncUD *)lua_touserdata(L, lua_upvalueindex(1));
     if (!fd || !ue5_uobj_index_alive(fd->obj, fd->obj_index) || !ue5_ptr_ok(fd->func) || !g_cur_cpu) {
@@ -1267,6 +1314,25 @@ static int l_ufunc_call(lua_State *L) {
     g_in_lua = 1;
     call_guest_fn(UE5_PROCESSEVENT, fd->obj, fd->func, (uint64_t)(uintptr_t)parms, NULL);
     g_in_lua = prev_in;
+
+    /* On Switch, nn::hid::GetKeyboardState is stubbed so UE5's IsInputKeyDown never sees
+     * desktop keyboard keys. Supplement it with SDL_GetKeyboardState for keyboard FKey names. */
+    if (parms && ret_prop && ret_off != 0xffffu && ret_off < parms_size && parms_size >= 8) {
+        char fn_key[64] = {0};
+        if (ue5_obj_name(fd->func, fn_key, sizeof(fn_key)) && strcmp(fn_key, "IsInputKeyDown") == 0) {
+            char kname[64] = {0};
+            if (ue5_decode_fname_at((uint64_t)(uintptr_t)parms, kname, sizeof(kname))) {
+                int sc = ue5_keyname_to_scancode(kname);
+                if (sc >= 0) {
+                    int nkeys = 0;
+                    const uint8_t *ks = SDL_GetKeyboardState(&nkeys);
+                    if (ks && sc < nkeys && ks[sc]) {
+                        parms[ret_off] = 1u;
+                    }
+                }
+            }
+        }
+    }
 
     int ret_cnt = 0;
     if (parms && ret_prop && ret_off != 0xffffu && ret_off < parms_size) {
