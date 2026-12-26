@@ -1354,6 +1354,25 @@ static int l_uobj_tostring(lua_State *L) {
 
 static int ue5_tbitarray_get(uint64_t bitarr_addr, int32_t idx, int32_t num_bits);
 
+static int l_datatable_get_row_struct(lua_State *L) {
+    uint64_t dt = check_uobj(L, 1);
+    if (!ue5_ptr_ok(dt) || !ue5_is_a(dt, "DataTable")) { lua_pushnil(L); return 1; }
+    uint64_t row_struct = *(const uint64_t *)(uintptr_t)(dt + 0x28ull);
+    push_uobj(L, row_struct);
+    return 1;
+}
+
+static int l_uobj_len(lua_State *L) {
+    uint64_t obj = check_uobj(L, 1);
+    if (ue5_ptr_ok(obj) && ue5_is_a(obj, "DataTable")) {
+        int32_t array_num = *(const int32_t *)(uintptr_t)(obj + 0x38ull);
+        lua_pushinteger(L, (array_num > 0 && array_num < 65536) ? array_num : 0);
+        return 1;
+    }
+    lua_pushinteger(L, 0);
+    return 1;
+}
+
 static int l_datatable_foreach_row(lua_State *L) {
     uint64_t dt = check_uobj(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
@@ -1411,6 +1430,7 @@ static int l_uobj_index(lua_State *L) {
     if (strcmp(key, "get") == 0)         { lua_pushcfunction(L, l_uobj_get_self); return 1; }
     if (strcmp(key, "ToString") == 0)    { lua_pushcfunction(L, l_uobj_tostring); return 1; }
     if (strcmp(key, "ForEachRow") == 0)  { lua_pushcfunction(L, l_datatable_foreach_row); return 1; }
+    if (strcmp(key, "GetRowStruct") == 0) { lua_pushcfunction(L, l_datatable_get_row_struct); return 1; }
 
     if (!ue5_ptr_ok(obj)) { lua_pushnil(L); return 1; }
     uint64_t cls = *(const uint64_t *)(uintptr_t)(obj + UOBJ_CLASS_OFF);
@@ -2136,6 +2156,7 @@ static void ue4ss_init_lua_locked(void) {
     luaL_newmetatable(g_L, "UE4SS_UObject");
     lua_pushcfunction(g_L, l_uobj_index);    lua_setfield(g_L, -2, "__index");
     lua_pushcfunction(g_L, l_uobj_newindex); lua_setfield(g_L, -2, "__newindex");
+    lua_pushcfunction(g_L, l_uobj_len);      lua_setfield(g_L, -2, "__len");
     lua_pushcfunction(g_L, l_uobj_tostring); lua_setfield(g_L, -2, "__tostring");
     lua_pop(g_L, 1);
 
