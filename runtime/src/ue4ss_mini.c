@@ -66,11 +66,13 @@ static uint64_t ue5_now_ns(void) {
 }
 
 static int ue5_ptr_ok(uint64_t p) {
-    return p >= 0x10000ull && p < 0x0000800000000000ull && (p & 7ull) == 0ull;
+    /* On x86-64 Linux, valid guest (MAIN_BASE=0x7101000000), PIE/heap (0x55...),
+     * and mmap/FMallocBinned2 (0x7f...) pointers are all >= 0x7000000000. */
+    return p >= 0x7000000000ull && p < 0x0000800000000000ull && (p & 7ull) == 0ull;
 }
 
 static int ue5_data_ptr_ok(uint64_t p) {
-    return p >= 0x10000ull && p < 0x0000800000000000ull;
+    return p >= 0x7000000000ull && p < 0x0000800000000000ull;
 }
 
 static uint64_t ue5_array_inner(uint64_t prop) {
@@ -78,9 +80,9 @@ static uint64_t ue5_array_inner(uint64_t prop) {
     /* Confirmed in UE5 Switch build (e.g. SetDisplayEntryList.InList):
      * FArrayProperty::Inner is at +0x78 (+0x70 holds padding/ArrayFlags). */
     uint64_t c78 = *(const uint64_t *)(uintptr_t)(prop + 0x78ull);
-    if (ue5_ptr_ok(c78) && c78 >= 0x7000000000ull) return c78;
+    if (ue5_ptr_ok(c78)) return c78;
     uint64_t c70 = *(const uint64_t *)(uintptr_t)(prop + 0x70ull);
-    if (ue5_ptr_ok(c70) && c70 >= 0x7000000000ull) return c70;
+    if (ue5_ptr_ok(c70)) return c70;
     return 0ull;
 }
 
@@ -1329,6 +1331,50 @@ static int l_uobj_tostring(lua_State *L) {
     return 1;
 }
 
+static int ue5_tbitarray_get(uint64_t bitarr_addr, int32_t idx, int32_t num_bits);
+
+static int l_datatable_foreach_row(lua_State *L) {
+    uint64_t dt = check_uobj(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    if (!ue5_ptr_ok(dt) || !ue5_is_a(dt, "DataTable")) return 0;
+
+    uint64_t row_struct = *(const uint64_t *)(uintptr_t)(dt + 0x28ull);
+    if (!ue5_ptr_ok(row_struct)) return 0;
+
+    uint64_t map_addr = dt + 0x30ull;
+    uint64_t data = *(const uint64_t *)(uintptr_t)map_addr;
+    int32_t array_num = *(const int32_t *)(uintptr_t)(map_addr + 8ull);
+    if (!ue5_data_ptr_ok(data) || array_num <= 0 || array_num > 65536) return 0;
+
+    uint64_t alloc_flags = map_addr + 0x10ull;
+    int32_t num_bits = *(const int32_t *)(uintptr_t)(alloc_flags + 0x18ull);
+    if (num_bits <= 0 || num_bits > 262144) num_bits = array_num;
+
+    for (int32_t i = 0; i < array_num; i++) {
+        if (!ue5_tbitarray_get(alloc_flags, i, num_bits)) continue;
+        uint64_t elem = data + (uint64_t)i * 0x18ull;
+        uint64_t row_ptr = *(const uint64_t *)(uintptr_t)(elem + 8ull);
+        if (!ue5_data_ptr_ok(row_ptr)) continue;
+
+        char rname[128] = {0};
+        ue5_decode_fname_at(elem, rname, sizeof(rname));
+
+        lua_pushvalue(L, 2);
+        push_fname_obj(L, rname);
+        uint64_t *ud = (uint64_t *)lua_newuserdata(L, sizeof(uint64_t) * 2);
+        ud[0] = row_ptr;
+        ud[1] = row_struct;
+        luaL_getmetatable(L, "UE4SS_Struct");
+        lua_setmetatable(L, -2);
+        if (lua_pcall(L, 2, 0, 0) != 0) {
+            LOG("[ue4ss] DataTable:ForEachRow ERROR: %s\n", lua_tostring(L, -1));
+            lua_pop(L, 1);
+            break;
+        }
+    }
+    return 0;
+}
+
 static int l_uobj_index(lua_State *L) {
     uint64_t obj = check_uobj(L, 1);
     const char *key = luaL_checkstring(L, 2);
@@ -1343,6 +1389,7 @@ static int l_uobj_index(lua_State *L) {
     if (strcmp(key, "IsA") == 0)         { lua_pushcfunction(L, l_uobj_is_a); return 1; }
     if (strcmp(key, "get") == 0)         { lua_pushcfunction(L, l_uobj_get_self); return 1; }
     if (strcmp(key, "ToString") == 0)    { lua_pushcfunction(L, l_uobj_tostring); return 1; }
+    if (strcmp(key, "ForEachRow") == 0)  { lua_pushcfunction(L, l_datatable_foreach_row); return 1; }
 
     if (!ue5_ptr_ok(obj)) { lua_pushnil(L); return 1; }
     uint64_t cls = *(const uint64_t *)(uintptr_t)(obj + UOBJ_CLASS_OFF);
@@ -1541,16 +1588,35 @@ static int l_array_newindex(lua_State *L) {
     int32_t num = *(const int32_t *)(uintptr_t)(ud[0] + 8ull);
     int32_t max = *(const int32_t *)(uintptr_t)(ud[0] + 12ull);
     int32_t esz = *(const int32_t *)(uintptr_t)(ud[1] + FPROP_ELEMSIZE_OFF);
-    if (!ue5_data_ptr_ok(data) || idx < 1 || esz <= 0 || esz > 4096) return 0;
+    if (idx < 1 || esz <= 0 || esz > 4096) return 0;
     if (idx <= num) {
+        if (!ue5_data_ptr_ok(data)) return 0;
         write_prop_value(L, 3, ud[1], data + (uint64_t)(idx - 1) * (uint64_t)esz, NULL);
-    } else if (idx == num + 1 && num < max) {
+    } else if (idx == num + 1 && num < max && ue5_data_ptr_ok(data)) {
         uint64_t elem_addr = data + (uint64_t)num * (uint64_t)esz;
         memset((void *)(uintptr_t)elem_addr, 0, (size_t)esz);
         write_prop_value(L, 3, ud[1], elem_addr, NULL);
         *(int32_t *)(uintptr_t)(ud[0] + 8ull) = num + 1;
-    } else if (idx == num + 1 && num >= max) {
-        LOG("[ue4ss-arr] append skipped: num=%d max=%d esz=%d (needs realloc)\n", num, max, esz);
+    } else if (idx == num + 1 && num >= max && g_cur_cpu) {
+        int32_t new_max = (max > 0) ? (max * 2) : 4;
+        if (new_max < num + 1) new_max = num + 1;
+        size_t new_bytes = (size_t)new_max * (size_t)esz;
+        uint64_t new_data = 0;
+        int prev_in = g_in_lua;
+        g_in_lua = 1;
+        call_guest_fn(UE5_FMEMORY_MALLOC, (uint64_t)new_bytes, 16ull, 0, &new_data);
+        g_in_lua = prev_in;
+        if (ue5_data_ptr_ok(new_data)) {
+            memset((void *)(uintptr_t)new_data, 0, new_bytes);
+            if (num > 0 && ue5_data_ptr_ok(data)) {
+                memcpy((void *)(uintptr_t)new_data, (const void *)(uintptr_t)data,
+                       (size_t)num * (size_t)esz);
+            }
+            write_prop_value(L, 3, ud[1], new_data + (uint64_t)num * (uint64_t)esz, NULL);
+            *(uint64_t *)(uintptr_t)ud[0] = new_data;
+            *(int32_t *)(uintptr_t)(ud[0] + 8ull) = num + 1;
+            *(int32_t *)(uintptr_t)(ud[0] + 12ull) = new_max;
+        }
     }
     return 0;
 }
