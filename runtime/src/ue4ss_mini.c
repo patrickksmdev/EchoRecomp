@@ -2554,6 +2554,45 @@ void ue4ss_on_key_down(int sdl_scancode, uint16_t sdl_mod) {
 
 #endif /* ECHO_HAVE_LUAJIT */
 
+static int ue4ss_collect_mod_dirs(char dirs[2][1024]) {
+    int ndirs = 0;
+    const char *env_mods = getenv("ECHO_UE4SS_MODS");
+    const char *data = getenv("NIER_DATA");
+    if (env_mods && env_mods[0]) {
+        snprintf(dirs[ndirs++], 1024, "%s", env_mods);
+    } else if (data && data[0]) {
+        snprintf(dirs[ndirs++], 1024, "%s/mods", data);
+        snprintf(dirs[ndirs++], 1024, "%s/ue4ss/Mods", data);
+    } else {
+        snprintf(dirs[ndirs++], 1024, "./mods");
+        snprintf(dirs[ndirs++], 1024, "./ue4ss/Mods");
+    }
+    return ndirs;
+}
+
+static int ue4ss_has_enabled_lua_mod(void) {
+    char dirs[2][1024];
+    int ndirs = ue4ss_collect_mod_dirs(dirs);
+    for (int di = 0; di < ndirs; di++) {
+        DIR *d = opendir(dirs[di]);
+        if (!d) continue;
+        struct dirent *de;
+        while ((de = readdir(d)) != NULL) {
+            if (de->d_name[0] == '.') continue;
+            char enabled_path[1280], script_path[1280];
+            struct stat st;
+            snprintf(enabled_path, sizeof(enabled_path), "%s/%s/enabled.txt", dirs[di], de->d_name);
+            snprintf(script_path, sizeof(script_path), "%s/%s/Scripts/main.lua", dirs[di], de->d_name);
+            if (stat(enabled_path, &st) == 0 && stat(script_path, &st) == 0) {
+                closedir(d);
+                return 1;
+            }
+        }
+        closedir(d);
+    }
+    return 0;
+}
+
 void ue4ss_mini_tick(uint64_t t_ns) {
     static int probe_en = -1, probe_done = 0;
     static int ue4ss_en = -1, ue4ss_done = 0;
@@ -2565,7 +2604,12 @@ void ue4ss_mini_tick(uint64_t t_ns) {
     }
     if (ue4ss_en < 0) {
         const char *e = getenv("ECHO_UE4SS");
-        ue4ss_en = (e && e[0] == '1') ? 1 : 0;
+        const char *tr = getenv("ECHO_UE4SS_TRACE");
+        if (e && e[0] == '0') {
+            ue4ss_en = 0; /* Explicit opt-out */
+        } else {
+            ue4ss_en = ((tr && tr[0] == '1') || ue4ss_has_enabled_lua_mod()) ? 1 : 0;
+        }
     }
     if ((!probe_en || probe_done) && (!ue4ss_en || ue4ss_done)) return;
     if (t_ns - last_try_ns < 2000000000ull) return;
