@@ -1,6 +1,17 @@
 cmake_minimum_required(VERSION 3.22)
 project(echo_recomp C CXX)
 
+execute_process(
+    COMMAND git describe --tags --abbrev=0
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    OUTPUT_VARIABLE ECHO_VERSION
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT ECHO_VERSION)
+    set(ECHO_VERSION "dev")
+endif()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 20)
@@ -84,6 +95,7 @@ target_include_directories(echo_recomp PRIVATE
     ${VULKAN_INCLUDE_DIRS}
     ${FFMPEG_INCLUDE_DIRS}
 )
+target_compile_definitions(echo_recomp PRIVATE ECHO_VERSION="${ECHO_VERSION}")
 target_link_libraries(echo_recomp PRIVATE
     eden_shader
     Threads::Threads

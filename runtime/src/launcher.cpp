@@ -1,6 +1,7 @@
 #include "launcher.h"
 #include "gamelib.h"
 #include "nnsdk/nvn/menu.h"
+#include "ui_theme.h"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
@@ -905,72 +906,107 @@ void shutdown_vk(LauncherVk& v) {
     if (v.instance) vkDestroyInstance(v.instance, nullptr);
 }
 
-void apply_style(float scale) {
+void apply_style(float scale, const echo_ui::UiFonts& fonts) {
     ImGuiStyle& s = ImGui::GetStyle();
     s = ImGuiStyle();
     ImGui::StyleColorsDark(&s);
-    s.WindowRounding = 12.0f;
+    s.WindowRounding = 14.0f;
     s.ChildRounding = 10.0f;
-    s.FrameRounding = 7.0f;
+    s.FrameRounding = 8.0f;
     s.GrabRounding = 6.0f;
     s.PopupRounding = 8.0f;
+    s.ScrollbarRounding = 8.0f;
     s.WindowBorderSize = 1.0f;
+    s.ChildBorderSize = 1.0f;
+    s.FrameBorderSize = 0.0f;
     s.WindowPadding = ImVec2(26.0f, 22.0f);
     s.FramePadding = ImVec2(14.0f, 9.0f);
     s.ItemSpacing = ImVec2(12.0f, 10.0f);
 
     ImVec4* c = s.Colors;
-    c[ImGuiCol_WindowBg] = ImVec4(0.07f, 0.08f, 0.11f, 0.94f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.07f, 0.08f, 0.12f, 0.96f);
     c[ImGuiCol_ChildBg] = ImVec4(0.05f, 0.06f, 0.09f, 0.92f);
-    c[ImGuiCol_Border] = ImVec4(0.32f, 0.38f, 0.50f, 0.38f);
-    c[ImGuiCol_FrameBg] = ImVec4(0.13f, 0.16f, 0.22f, 1.0f);
-    c[ImGuiCol_FrameBgHovered] = ImVec4(0.19f, 0.24f, 0.33f, 1.0f);
-    c[ImGuiCol_FrameBgActive] = ImVec4(0.24f, 0.30f, 0.42f, 1.0f);
-    c[ImGuiCol_Button] = ImVec4(0.16f, 0.20f, 0.28f, 0.92f);
-    c[ImGuiCol_ButtonHovered] = ImVec4(0.24f, 0.32f, 0.46f, 1.0f);
-    c[ImGuiCol_ButtonActive] = ImVec4(0.30f, 0.40f, 0.58f, 1.0f);
-    c[ImGuiCol_PlotHistogram] = ImVec4(0.95f, 0.72f, 0.26f, 1.0f);  // warm gold accent (LASRecomp vibe)
-    c[ImGuiCol_CheckMark] = ImVec4(0.95f, 0.76f, 0.34f, 1.0f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.09f, 0.13f, 0.98f);
+    c[ImGuiCol_Border] = ImVec4(0.32f, 0.38f, 0.52f, 0.32f);
+    c[ImGuiCol_Text] = echo_ui::kText;
+    c[ImGuiCol_TextDisabled] = echo_ui::kTextMuted;
+    c[ImGuiCol_FrameBg] = ImVec4(0.12f, 0.15f, 0.21f, 1.0f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.18f, 0.23f, 0.32f, 1.0f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.23f, 0.29f, 0.40f, 1.0f);
+    c[ImGuiCol_Button] = ImVec4(0.15f, 0.19f, 0.26f, 0.92f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.23f, 0.29f, 0.40f, 1.0f);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.28f, 0.36f, 0.50f, 1.0f);
+    c[ImGuiCol_Header] = ImVec4(0.18f, 0.23f, 0.33f, 1.0f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(0.24f, 0.30f, 0.42f, 1.0f);
+    c[ImGuiCol_HeaderActive] = ImVec4(0.29f, 0.36f, 0.50f, 1.0f);
+    c[ImGuiCol_Separator] = ImVec4(0.32f, 0.38f, 0.52f, 0.24f);
+    c[ImGuiCol_PlotHistogram] = echo_ui::kAccent;
+    c[ImGuiCol_CheckMark] = echo_ui::kAccent;
 
     s.ScaleAllSizes(scale);
-    ImGui::GetIO().FontGlobalScale = scale;
+    ImGui::GetIO().FontGlobalScale = fonts.font_scale(scale);
 }
 
 void draw_background(ImDrawList* dl, float w, float h) {
     // Smooth dark atmospheric gradient with a subtle golden/blue ambient glow on the right.
-    ImU32 top_l = IM_COL32(12, 15, 24, 255);
-    ImU32 top_r = IM_COL32(20, 26, 44, 255);
-    ImU32 bot_l = IM_COL32(8, 10, 16, 255);
-    ImU32 bot_r = IM_COL32(22, 19, 30, 255);
+    ImU32 top_l = IM_COL32(10, 13, 22, 255);
+    ImU32 top_r = IM_COL32(18, 25, 44, 255);
+    ImU32 bot_l = IM_COL32(7, 9, 15, 255);
+    ImU32 bot_r = IM_COL32(20, 17, 29, 255);
     dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(w, h), top_l, top_r, bot_r, bot_l);
 
-    // Subtle concentric decorative arcs on the right side.
-    ImVec2 center(w * 0.78f, h * 0.48f);
+    // Subtle concentric decorative resonance rings on the right side.
+    ImVec2 center(w * 0.74f, h * 0.47f);
+    const float base = std::min(w, h);
     for (int i = 0; i < 4; ++i) {
-        float r = std::min(w, h) * (0.24f + i * 0.14f);
-        dl->AddCircle(center, r, IM_COL32(240, 190, 90, 18 - i * 3), 96, 1.5f);
+        float r = base * (0.20f + i * 0.13f);
+        dl->AddCircle(center, r, IM_COL32(240, 190, 90, 22 - i * 4), 96, 1.4f);
     }
-    dl->AddCircleFilled(center, std::min(w, h) * 0.18f, IM_COL32(90, 130, 210, 16), 64);
-    dl->AddCircleFilled(center, std::min(w, h) * 0.08f, IM_COL32(245, 196, 98, 22), 48);
+    dl->AddCircleFilled(center, base * 0.16f, IM_COL32(82, 124, 205, 18), 64);
+    dl->AddCircleFilled(center, base * 0.08f, IM_COL32(245, 196, 98, 26), 48);
+
+    // Minimalist crystal / echo diamond motif
+    auto add_diamond = [&](float rx, float ry, ImU32 fill, ImU32 stroke, float thick) {
+        ImVec2 pts[4] = {
+            ImVec2(center.x, center.y - ry),
+            ImVec2(center.x + rx, center.y),
+            ImVec2(center.x, center.y + ry),
+            ImVec2(center.x - rx, center.y),
+        };
+        if ((fill >> 24) > 0) dl->AddConvexPolyFilled(pts, 4, fill);
+        if ((stroke >> 24) > 0) dl->AddPolyline(pts, 4, stroke, ImDrawFlags_Closed, thick);
+    };
+    add_diamond(base * 0.095f, base * 0.155f, IM_COL32(240, 190, 90, 12), IM_COL32(245, 198, 102, 58), 1.4f);
+    add_diamond(base * 0.055f, base * 0.092f, IM_COL32(245, 204, 118, 22), IM_COL32(250, 214, 138, 92), 1.2f);
+    dl->AddLine(ImVec2(center.x, center.y - base * 0.155f), ImVec2(center.x, center.y + base * 0.155f),
+                IM_COL32(245, 204, 118, 40), 1.0f);
+    dl->AddLine(ImVec2(center.x - base * 0.095f, center.y), ImVec2(center.x + base * 0.095f, center.y),
+                IM_COL32(245, 204, 118, 28), 1.0f);
 
     // Vertical left panel fade for crisp menu readability.
     dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(w * 0.56f, h),
-                                IM_COL32(6, 8, 13, 185), IM_COL32(6, 8, 13, 0),
-                                IM_COL32(6, 8, 13, 0), IM_COL32(6, 8, 13, 210));
+                                IM_COL32(6, 8, 13, 195), IM_COL32(6, 8, 13, 0),
+                                IM_COL32(6, 8, 13, 0), IM_COL32(6, 8, 13, 215));
 }
 
-bool menu_item_button(const char* label, bool primary, bool enabled, float width, float height) {
+bool menu_item_button(const char* label, int style_kind, bool enabled, float width, float height) {
+    // style_kind: 0 = secondary, 1 = primary (gold), 2 = ghost/subtle
     ImGui::BeginDisabled(!enabled);
-    if (primary) {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.86f, 0.64f, 0.22f, 0.96f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.74f, 0.30f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.76f, 0.54f, 0.16f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.07f, 0.05f, 1.0f));
+    if (style_kind == 1) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.88f, 0.67f, 0.24f, 0.96f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.96f, 0.77f, 0.34f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.76f, 0.56f, 0.17f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, echo_ui::kOnAccent);
+    } else if (style_kind == 2) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.25f, 0.34f, 0.48f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.24f, 0.30f, 0.42f, 0.68f));
+        ImGui::PushStyleColor(ImGuiCol_Text, echo_ui::kTextMuted);
     } else {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.17f, 0.24f, 0.78f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.29f, 0.40f, 0.92f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.30f, 0.36f, 0.50f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.93f, 0.95f, 0.98f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.17f, 0.24f, 0.82f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.23f, 0.29f, 0.40f, 0.96f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.29f, 0.36f, 0.50f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, echo_ui::kText);
     }
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.08f, 0.5f));
     bool clicked = ImGui::Button(label, ImVec2(width, height));
@@ -982,6 +1018,98 @@ bool menu_item_button(const char* label, bool primary, bool enabled, float width
 
 }  // namespace
 
+// Procedural 64x64 RGBA window icon matching the launcher crystal/echo motif.
+extern "C" void echo_set_window_icon(SDL_Window* win) {
+    if (!win) return;
+    constexpr int S = 64;
+    std::vector<uint32_t> px(S * S, 0);
+
+    auto blend = [&](int x, int y, float r, float g, float b, float a) {
+        if (x < 0 || y < 0 || x >= S || y >= S || a <= 0.0f) return;
+        a = std::clamp(a, 0.0f, 1.0f);
+        uint32_t dst = px[y * S + x];
+        float da = ((dst >> 24) & 0xFF) / 255.0f;
+        float dr = ((dst >> 16) & 0xFF) / 255.0f;
+        float dg = ((dst >> 8) & 0xFF) / 255.0f;
+        float db = (dst & 0xFF) / 255.0f;
+        float out_a = a + da * (1.0f - a);
+        if (out_a <= 0.0f) return;
+        float out_r = (r * a + dr * da * (1.0f - a)) / out_a;
+        float out_g = (g * a + dg * da * (1.0f - a)) / out_a;
+        float out_b = (b * a + db * da * (1.0f - a)) / out_a;
+        uint32_t A = static_cast<uint32_t>(std::clamp(out_a, 0.0f, 1.0f) * 255.0f + 0.5f);
+        uint32_t R = static_cast<uint32_t>(std::clamp(out_r, 0.0f, 1.0f) * 255.0f + 0.5f);
+        uint32_t G = static_cast<uint32_t>(std::clamp(out_g, 0.0f, 1.0f) * 255.0f + 0.5f);
+        uint32_t B = static_cast<uint32_t>(std::clamp(out_b, 0.0f, 1.0f) * 255.0f + 0.5f);
+        px[y * S + x] = (A << 24) | (R << 16) | (G << 8) | B;
+    };
+
+    const float cx = (S - 1) * 0.5f;
+    const float cy = (S - 1) * 0.5f;
+    const float half = 29.0f;
+    const float rad = 11.0f;
+
+    for (int y = 0; y < S; ++y) {
+        for (int x = 0; x < S; ++x) {
+            float fx = static_cast<float>(x);
+            float fy = static_cast<float>(y);
+
+            // Rounded-square SDF for icon badge background
+            float qx = std::fabs(fx - cx) - (half - rad);
+            float qy = std::fabs(fy - cy) - (half - rad);
+            float sdf_bg = std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) +
+                           std::min(std::max(qx, qy), 0.0f) - rad;
+            float bg_a = std::clamp(0.5f - sdf_bg, 0.0f, 1.0f);
+            if (bg_a <= 0.0f) continue;
+
+            // Subtle dark slate vertical gradient
+            float t = fy / static_cast<float>(S - 1);
+            blend(x, y, 0.08f - t * 0.03f, 0.11f - t * 0.04f, 0.18f - t * 0.05f, bg_a);
+
+            // Soft golden border along badge edge
+            float border_a = std::clamp(1.0f - std::fabs(sdf_bg + 1.2f) / 1.1f, 0.0f, 1.0f) * bg_a * 0.55f;
+            blend(x, y, 0.94f, 0.76f, 0.34f, border_a);
+
+            // Subtle concentric resonance ring
+            float dist_c = std::hypot(fx - cx, fy - cy);
+            float ring_a = std::clamp(1.0f - std::fabs(dist_c - 20.5f) / 1.1f, 0.0f, 1.0f) * bg_a * 0.28f;
+            blend(x, y, 0.94f, 0.76f, 0.34f, ring_a);
+
+            // Soft inner ambient glow
+            float glow_a = std::clamp(1.0f - dist_c / 20.0f, 0.0f, 1.0f);
+            glow_a = glow_a * glow_a * 0.22f * bg_a;
+            blend(x, y, 0.95f, 0.78f, 0.36f, glow_a);
+
+            // Two-tone crystal diamond motif
+            float dx = std::fabs(fx - cx) / 12.5f;
+            float dy = std::fabs(fy - cy) / 20.5f;
+            float manh = dx + dy;
+            float cryst_a = std::clamp((1.0f - manh) * 14.0f, 0.0f, 1.0f) * bg_a;
+            if (cryst_a > 0.0f) {
+                if (fx < cx) {
+                    // Left lit facet (warm bright gold)
+                    float shade = (fy < cy) ? 1.0f : 0.88f;
+                    blend(x, y, 0.98f * shade, 0.84f * shade, 0.45f * shade, cryst_a);
+                } else {
+                    // Right shaded facet (deep amber gold)
+                    float shade = (fy < cy) ? 0.84f : 0.68f;
+                    blend(x, y, 0.90f * shade, 0.68f * shade, 0.26f * shade, cryst_a);
+                }
+            }
+            // Crisp highlight outline on diamond
+            float edge_a = std::clamp(1.0f - std::fabs(manh - 1.0f) * 18.0f, 0.0f, 1.0f) * bg_a * 0.65f;
+            blend(x, y, 1.0f, 0.92f, 0.66f, edge_a);
+        }
+    }
+
+    SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(
+        px.data(), S, S, 32, S * 4, SDL_PIXELFORMAT_ARGB8888);
+    if (surf) {
+        SDL_SetWindowIcon(win, surf);
+        SDL_FreeSurface(surf);
+    }
+}
+
 extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                                   char* out_game_dir, size_t out_size) {
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
@@ -991,6 +1119,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     SDL_Window* win = SDL_CreateWindow("echo-recomp", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        1120, 660, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
     if (!win) return false;
+    echo_set_window_icon(win);
 
     LauncherVk vk{};
     if (!init_vk(vk, win)) {
@@ -1002,6 +1131,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
+    echo_ui::UiFonts fonts = echo_ui::load_ui_fonts();
     ImGui_ImplSDL2_InitForVulkan(win);
 
     ImGui_ImplVulkan_InitInfo init{};
@@ -1065,7 +1195,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
 
         const float scale = std::clamp(vk.extent.height / 660.0f, 0.9f, 2.0f);
         if (std::fabs(scale - last_scale) > 0.04f) {
-            apply_style(scale);
+            apply_style(scale, fonts);
             last_scale = scale;
         }
 
@@ -1098,109 +1228,155 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
                             !state.finished_ok.load(std::memory_order_acquire) && initial_lib_outdated;
 
         if (page == Page::MAIN) {
-            // Left-aligned vertical start screen menu (LASRecomp layout)
+            // Left-aligned vertical start screen menu
             const float mx = W * 0.08f;
-            const float my = H * 0.17f;
-            const float btn_w = std::clamp(W * 0.25f, 230.0f, 340.0f);
+            const float my = H * 0.16f;
+            const float btn_w = std::clamp(W * 0.25f, 250.0f, 340.0f);
+            const float menu_w = std::max(btn_w + 48.0f, 440.0f * scale);
             const float btn_h = 46.0f * scale;
 
             ImGui::SetNextWindowPos(ImVec2(mx, my), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(btn_w + 40.0f, H * 0.72f), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(menu_w, H * 0.76f), ImGuiCond_Always);
             ImGui::Begin("##main_menu", nullptr,
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove);
 
-            ImGui::SetWindowFontScale(1.85f);
-            ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "echo-recomp");
+            echo_ui::push_bold(fonts);
+            ImGui::SetWindowFontScale(2.0f);
+            ImGui::TextColored(echo_ui::kText, "echo-recomp");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f), "Final Fantasy Resonance (v1.0.1)  |  v0.4.0");
-            ImGui::Dummy(ImVec2(0, 28.0f * scale));
+            echo_ui::pop_bold(fonts);
 
-            if (menu_item_button("PLAY", true, ready && !busy, btn_w, btn_h)) {
+            ImGui::TextColored(echo_ui::kTextMuted, "Final Fantasy Resonance (v1.0.1)");
+            ImGui::SameLine(0.0f, 10.0f * scale);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1.0f * scale);
+            echo_ui::draw_badge(ECHO_VERSION, IM_COL32(238, 190, 82, 38), IM_COL32(246, 204, 112, 245), scale, 0.80f);
+            ImGui::Dummy(ImVec2(0, 26.0f * scale));
+
+            echo_ui::push_bold(fonts);
+            if (menu_item_button("PLAY", 1, ready && !busy, btn_w, btn_h)) {
                 play = true;
             }
+            echo_ui::pop_bold(fonts);
+
             if (!ready) {
                 ImGui::PushTextWrapPos(btn_w);
-                ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.42f, 1.0f), "Set up your game files to play.");
+                ImGui::TextColored(echo_ui::kWarning, "Set up your game files to play.");
                 ImGui::PopTextWrapPos();
             } else if (lib_outdated) {
-                ImGui::PushTextWrapPos(btn_w + 40.0f);
-                ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.42f, 1.0f),
+                ImGui::PushTextWrapPos(menu_w - 24.0f);
+                ImGui::TextColored(echo_ui::kWarning,
                                    "New version detected. Rebuild in GAME FILES to update, or click PLAY to launch the current build.");
                 ImGui::PopTextWrapPos();
             }
             ImGui::Dummy(ImVec2(0, 6.0f * scale));
 
-            if (menu_item_button("GAME FILES", false, true, btn_w, btn_h)) {
+            if (menu_item_button("GAME FILES", 0, true, btn_w, btn_h)) {
                 page = Page::SETUP;
             }
             ImGui::Dummy(ImVec2(0, 4.0f * scale));
-            if (menu_item_button("SETTINGS", false, true, btn_w, btn_h)) {
+            if (menu_item_button("SETTINGS", 0, true, btn_w, btn_h)) {
                 page = Page::SETTINGS;
             }
-            ImGui::Dummy(ImVec2(0, 4.0f * scale));
-            if (menu_item_button("QUIT", false, true, btn_w, btn_h)) {
+            ImGui::Dummy(ImVec2(0, 10.0f * scale));
+            if (menu_item_button("QUIT", 2, true, btn_w, btn_h * 0.86f)) {
                 quit = true;
             }
 
             // Bottom-left compact status indicator
-            ImGui::SetCursorPosY(H * 0.64f);
+            ImGui::SetCursorPosY(H * 0.68f);
             ImDrawList* dl = ImGui::GetWindowDrawList();
             ImVec2 dot = ImGui::GetCursorScreenPos();
             dot.x += 6.0f * scale;
             dot.y += 9.0f * scale;
-            ImU32 dot_col = ready ? IM_COL32(76, 217, 139, 255) : IM_COL32(245, 184, 76, 255);
-            dl->AddCircleFilled(dot, 5.0f * scale, dot_col, 16);
+            ImU32 dot_col = ready ? IM_COL32(89, 214, 143, 255) : IM_COL32(242, 194, 92, 255);
+            dl->AddCircleFilled(dot, 4.5f * scale, dot_col, 16);
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 18.0f * scale);
-            ImGui::TextColored(ready ? ImVec4(0.75f, 0.92f, 0.82f, 1.0f) : ImVec4(0.95f, 0.82f, 0.54f, 1.0f),
+            ImGui::TextColored(ready ? echo_ui::kSuccess : echo_ui::kWarning,
                                ready ? "Game files ready" : "Game files not set up");
 
             ImGui::End();
+
+            // Bottom-right compact summary card showing current display/FPS profile
+            if (W >= 820.0f && ready) {
+                const float card_w = 248.0f * scale;
+                ImGui::SetNextWindowPos(ImVec2(W - mx - card_w, H * 0.80f - 18.0f * scale), ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2(card_w, 0.0f), ImGuiCond_Always);
+                ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.12f, 0.62f));
+                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.32f, 0.38f, 0.52f, 0.28f));
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 12.0f * scale));
+                ImGui::Begin("##main_summary", nullptr,
+                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+                ImGui::SetWindowFontScale(0.84f);
+                ImGui::TextColored(echo_ui::kTextDim, "CURRENT PROFILE");
+                ImGui::SetWindowFontScale(0.92f);
+                bool fs = echo_menu_fullscreen();
+                bool u60 = flag_exists("60fps");
+                ImGui::TextColored(echo_ui::kText, "%s  •  %s",
+                                   fs ? "Borderless" : "Windowed",
+                                   u60 ? "60 FPS" : "30 FPS");
+                if (!fs) {
+                    ImGui::TextColored(echo_ui::kTextMuted, "%d x %d", echo_menu_window_width(), echo_menu_window_height());
+                } else {
+                    ImGui::TextColored(echo_ui::kTextMuted, "Press F1 in-game for settings");
+                }
+                ImGui::SetWindowFontScale(1.0f);
+                ImGui::End();
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor(2);
+            }
         } else if (page == Page::SETUP) {
-            const float cw = std::clamp(W * 0.72f, 540.0f, 820.0f);
-            const float ch = show_details ? std::clamp(H * 0.86f, 490.0f, 610.0f) : std::clamp(H * 0.68f, 400.0f, 480.0f);
+            const float cw = std::min(W - 48.0f, std::clamp(W * 0.72f, 580.0f * scale, 880.0f * scale));
+            const float ch = show_details
+                                 ? std::min(H - 48.0f, std::clamp(H * 0.86f, 520.0f * scale, 680.0f * scale))
+                                 : std::min(H - 48.0f, std::clamp(H * 0.70f, 430.0f * scale, 530.0f * scale));
             ImGui::SetNextWindowPos(ImVec2(W * 0.5f, H * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
             ImGui::SetNextWindowSize(ImVec2(cw, ch), ImGuiCond_Always);
             ImGui::Begin("##setup_card", nullptr,
                          ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                              ImGuiWindowFlags_NoCollapse);
 
-            ImGui::SetWindowFontScale(1.35f);
-            ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "Set up your game files");
+            echo_ui::push_bold(fonts);
+            ImGui::SetWindowFontScale(1.38f);
+            ImGui::TextColored(echo_ui::kText, "Game files");
             ImGui::SetWindowFontScale(1.0f);
+            echo_ui::pop_bold(fonts);
             ImGui::PushTextWrapPos(cw - 48.0f);
-            ImGui::TextColored(ImVec4(0.72f, 0.77f, 0.86f, 1.0f),
-                               "Choose the folder containing your extracted Final Fantasy Resonance v1.0.1 "
-                               "game files (exefs and romfs folders). This builds the game on your PC - it takes "
-                               "a few minutes and you only do it once.");
+            ImGui::SetWindowFontScale(0.92f);
+            ImGui::TextColored(echo_ui::kTextMuted,
+                               "Select the folder containing your extracted Final Fantasy Resonance v1.0.1 files "
+                               "(exefs and romfs). Building runs once on your PC.");
+            ImGui::SetWindowFontScale(1.0f);
             ImGui::PopTextWrapPos();
             ImGui::Spacing();
 
+            ImGui::TextColored(echo_ui::kText, "Game folder (exefs & romfs)");
             ImGui::BeginDisabled(busy);
-            ImGui::PushItemWidth(-155.0f * scale);
+            const float browse_w = 112.0f * scale;
+            ImGui::PushItemWidth(-(browse_w + 14.0f * scale));
             ImGui::InputText("##game_dir", game_buf, sizeof(game_buf));
             ImGui::PopItemWidth();
             ImGui::SameLine();
-            if (ImGui::Button("Choose folder...", ImVec2(140.0f * scale, 0))) {
+            if (echo_ui::secondary_button("Browse...##game", ImVec2(browse_w, 0))) {
                 std::string picked = pick_directory_dialog("Choose Game Folder (with exefs and romfs)");
                 if (!picked.empty()) snprintf(game_buf, sizeof(game_buf), "%s", picked.c_str());
             }
             ImGui::EndDisabled();
 
-            ImGui::TextColored(game_ok ? ImVec4(0.32f, 0.85f, 0.56f, 1.0f) : ImVec4(0.96f, 0.74f, 0.32f, 1.0f),
-                               "%s", val_msg.c_str());
+            ImGui::SetWindowFontScale(0.90f);
+            ImGui::TextColored(game_ok ? echo_ui::kSuccess : echo_ui::kWarning, "%s", val_msg.c_str());
+            ImGui::SetWindowFontScale(1.0f);
 
             ImGui::Spacing();
-            ImGui::TextColored(ImVec4(0.72f, 0.77f, 0.86f, 1.0f),
-                               "Install / Data folder (compiled game, saves, mods, settings):");
+            ImGui::TextColored(echo_ui::kText, "Install / Data folder (library, saves, mods, settings)");
             ImGui::BeginDisabled(busy);
-            ImGui::PushItemWidth(-155.0f * scale);
+            ImGui::PushItemWidth(-(browse_w + 14.0f * scale));
             if (ImGui::InputText("##data_dir", data_buf, sizeof(data_buf), ImGuiInputTextFlags_EnterReturnsTrue)) {
                 save_custom_data_dir(data_buf);
                 if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
             }
             ImGui::PopItemWidth();
             ImGui::SameLine();
-            if (ImGui::Button("Choose...##data", ImVec2(140.0f * scale, 0))) {
+            if (echo_ui::secondary_button("Browse...##data", ImVec2(browse_w, 0))) {
                 std::string picked = pick_directory_dialog("Choose Install / Data Folder");
                 if (!picked.empty()) {
                     snprintf(data_buf, sizeof(data_buf), "%s", picked.c_str());
@@ -1216,64 +1392,89 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
 
             if (busy || state.progress.load() > 0.0f) {
                 ImGui::ProgressBar(state.progress.load(), ImVec2(-1, 22.0f * scale), "");
-                ImGui::TextColored(state.failed.load() ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
-                                                       : ImVec4(0.84f, 0.88f, 0.94f, 1.0f),
+                ImGui::TextColored(state.failed.load() ? echo_ui::kDanger : echo_ui::kTextMuted,
                                    "%s", state.get_status().c_str());
                 ImGui::Spacing();
             } else if (ready && lib_outdated) {
-                ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.42f, 1.0f),
-                                   "Your game library was built with a different version. Click Rebuild Game to update, or PLAY NOW to launch as-is.");
+                ImGui::TextColored(echo_ui::kWarning,
+                                   "Built with a different version. Rebuild to update, or click PLAY NOW to launch as-is.");
                 ImGui::Spacing();
             } else if (ready) {
-                ImGui::TextColored(ImVec4(0.32f, 0.85f, 0.56f, 1.0f),
-                                   "Your game is already compiled and ready to play.");
+                ImGui::TextColored(echo_ui::kSuccess,
+                                   "Your game is compiled and ready to play.");
                 ImGui::Spacing();
             }
 
-            // Action row
-            ImGui::BeginDisabled(busy || !game_ok);
-            const char* build_label = ready ? "Rebuild Game" : "Set up & Play";
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.86f, 0.64f, 0.22f, 0.96f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.74f, 0.30f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.76f, 0.54f, 0.16f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.07f, 0.05f, 1.0f));
             if (state.failed.load(std::memory_order_relaxed)) show_details = true;
-            if (ImGui::Button(build_label, ImVec2(170.0f * scale, 40.0f * scale))) {
-                save_custom_data_dir(data_buf);
-                save_game_dir(game_buf);
-                if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
-                show_details = false;
-                start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake,
-                                   plan.clean_all_obj, plan.clean_entry_obj);
-            }
-            ImGui::PopStyleColor(4);
-            ImGui::EndDisabled();
 
-            if (ready && !busy) {
-                ImGui::SameLine();
-                if (ImGui::Button("PLAY NOW", ImVec2(130.0f * scale, 40.0f * scale))) {
-                    play = true;
-                }
-            }
-            if (busy) {
-                ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(110.0f * scale, 40.0f * scale))) {
-                    state.cancel.store(true);
-                    int pid = state.active_pid.load();
-                    if (pid > 0) kill(pid, SIGTERM);
-                }
-            }
+            // Action row: Back & Details on the left; Rebuild / PLAY NOW on the right
+            const float act_h = 38.0f * scale;
+            const float back_w = 92.0f * scale;
+            const float det_w = 122.0f * scale;
+            const float build_w = 148.0f * scale;
+            const float play_w = 128.0f * scale;
 
-            ImGui::SameLine();
             ImGui::BeginDisabled(busy);
-            if (ImGui::Button("Back", ImVec2(95.0f * scale, 40.0f * scale))) {
+            if (echo_ui::secondary_button("Back", ImVec2(back_w, act_h))) {
                 page = Page::MAIN;
             }
             ImGui::EndDisabled();
 
             ImGui::SameLine();
-            if (ImGui::Button(show_details ? "Hide details" : "Details & log", ImVec2(125.0f * scale, 40.0f * scale))) {
+            if (echo_ui::ghost_button(show_details ? "Hide log" : "Details & log", ImVec2(det_w, act_h))) {
                 show_details = !show_details;
+            }
+
+            if (busy) {
+                const float pad_r = ImGui::GetStyle().WindowPadding.x;
+                const float right_x = cw - pad_r - 110.0f * scale;
+                ImGui::SameLine();
+                if (right_x > ImGui::GetCursorPosX() + 12.0f * scale) {
+                    ImGui::SetCursorPosX(right_x);
+                }
+                if (echo_ui::secondary_button("Cancel", ImVec2(110.0f * scale, act_h))) {
+                    state.cancel.store(true);
+                    int pid = state.active_pid.load();
+                    if (pid > 0) kill(pid, SIGTERM);
+                }
+            } else {
+                const float pad_r = ImGui::GetStyle().WindowPadding.x;
+                const float right_total = build_w + (ready ? (10.0f * scale + play_w) : 0.0f);
+                const float right_x = cw - pad_r - right_total;
+                ImGui::SameLine();
+                if (right_x > ImGui::GetCursorPosX() + 12.0f * scale) {
+                    ImGui::SetCursorPosX(right_x);
+                }
+
+                ImGui::BeginDisabled(!game_ok);
+                const char* build_label = ready ? "Rebuild Game" : "Set up & Play";
+                bool trigger_build = false;
+                if (ready) {
+                    // When already compiled, Rebuild is secondary so PLAY NOW stands out
+                    trigger_build = echo_ui::secondary_button(build_label, ImVec2(build_w, act_h));
+                } else {
+                    echo_ui::push_bold(fonts);
+                    trigger_build = echo_ui::primary_button(build_label, ImVec2(build_w, act_h));
+                    echo_ui::pop_bold(fonts);
+                }
+                if (trigger_build) {
+                    save_custom_data_dir(data_buf);
+                    save_game_dir(game_buf);
+                    if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
+                    show_details = false;
+                    start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake,
+                                       plan.clean_all_obj, plan.clean_entry_obj);
+                }
+                ImGui::EndDisabled();
+
+                if (ready) {
+                    ImGui::SameLine(0.0f, 10.0f * scale);
+                    echo_ui::push_bold(fonts);
+                    if (echo_ui::primary_button("PLAY NOW", ImVec2(play_w, act_h))) {
+                        play = true;
+                    }
+                    echo_ui::pop_bold(fonts);
+                }
             }
 
             if (show_details) {
@@ -1286,67 +1487,103 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
                 ImGui::Checkbox("Compile library", &do_cmake);
                 ImGui::EndDisabled();
 
+                ImGui::SetWindowFontScale(0.86f);
                 ImGui::TextDisabled("Log file: %s/launcher.log", nier_data_dir().c_str());
+                ImGui::SetWindowFontScale(1.0f);
                 ImGui::BeginChild("BuildLog", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
+                echo_ui::push_mono(fonts);
                 {
                     std::lock_guard lock(state.mu);
                     ImGui::TextUnformatted(state.log.c_str());
                     if (busy && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 20.0f) ImGui::SetScrollHereY(1.0f);
                 }
+                echo_ui::pop_mono(fonts);
                 ImGui::EndChild();
             }
 
             ImGui::End();
         } else if (page == Page::SETTINGS) {
-            const float cw = std::clamp(W * 0.50f, 440.0f, 580.0f);
+            const float cw = std::min(W - 48.0f, std::clamp(W * 0.58f, 520.0f * scale, 680.0f * scale));
             ImGui::SetNextWindowPos(ImVec2(W * 0.5f, H * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
             ImGui::SetNextWindowSize(ImVec2(cw, 0.0f), ImGuiCond_Always);
             ImGui::Begin("##settings_card", nullptr,
                          ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                             ImGuiWindowFlags_NoCollapse);
+                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
 
-            ImGui::SetWindowFontScale(1.35f);
-            ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "Settings");
+            echo_ui::push_bold(fonts);
+            ImGui::SetWindowFontScale(1.38f);
+            ImGui::TextColored(echo_ui::kText, "Settings");
             ImGui::SetWindowFontScale(1.0f);
-            ImGui::TextColored(ImVec4(0.68f, 0.74f, 0.85f, 1.0f),
-                               "You can also press F1 in game to change these anytime.");
+            echo_ui::pop_bold(fonts);
+            ImGui::SetWindowFontScale(0.92f);
+            ImGui::TextColored(echo_ui::kTextMuted,
+                               "Press F1 in game to adjust these and more anytime.");
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
             bool fs = echo_menu_fullscreen();
-            if (ImGui::Checkbox("Fullscreen Borderless (F11 / Alt+Enter)", &fs)) {
+            if (echo_ui::setting_toggle_row("##l_fs", "Fullscreen Borderless",
+                                            "Toggle with F11 or Alt+Enter while playing.",
+                                            &fs, false, fonts, scale)) {
                 echo_menu_set_fullscreen(fs);
             }
 
-            int cur_w = echo_menu_window_width();
-            int cur_h = echo_menu_window_height();
-            int cur_idx = -1;
-            for (int i = 0; i < kNumResPresets; ++i) {
-                if (kResPresets[i].w == cur_w && kResPresets[i].h == cur_h) cur_idx = i;
-            }
-            char custom_lbl[64];
-            const char* preview = (cur_idx >= 0) ? kResPresets[cur_idx].label : custom_lbl;
-            if (cur_idx < 0) snprintf(custom_lbl, sizeof(custom_lbl), "%d x %d (Custom)", cur_w, cur_h);
-            if (ImGui::BeginCombo("Window Resolution", preview)) {
+            // Window Resolution row (disabled when borderless fullscreen is active)
+            {
+                const float start_x = ImGui::GetCursorPosX();
+                const float avail = std::max(240.0f * scale, ImGui::GetContentRegionAvail().x);
+                const float combo_w = std::min(220.0f * scale, avail * 0.48f);
+                const float left_w = std::max(120.0f * scale, avail - combo_w - 16.0f * scale);
+                float row_y = ImGui::GetCursorPosY();
+                ImGui::BeginDisabled(fs);
+                echo_ui::draw_setting_label_col(
+                    "Window Resolution",
+                    fs ? "Applies in windowed mode only." : "Initial window size on launch.",
+                    false, fonts, left_w, scale);
+                float end_y = ImGui::GetCursorPosY();
+
+                int cur_w = echo_menu_window_width();
+                int cur_h = echo_menu_window_height();
+                int cur_idx = -1;
                 for (int i = 0; i < kNumResPresets; ++i) {
-                    bool sel = (i == cur_idx);
-                    if (ImGui::Selectable(kResPresets[i].label, sel)) {
-                        echo_menu_set_window_size(kResPresets[i].w, kResPresets[i].h);
-                    }
-                    if (sel) ImGui::SetItemDefaultFocus();
+                    if (kResPresets[i].w == cur_w && kResPresets[i].h == cur_h) cur_idx = i;
                 }
-                ImGui::EndCombo();
+                char custom_lbl[64];
+                const char* preview = (cur_idx >= 0) ? kResPresets[cur_idx].label : custom_lbl;
+                if (cur_idx < 0) snprintf(custom_lbl, sizeof(custom_lbl), "%d x %d (Custom)", cur_w, cur_h);
+
+                ImGui::SetCursorPos(ImVec2(start_x + avail - combo_w,
+                                           row_y + std::max(0.0f, ((end_y - row_y) - 34.0f * scale) * 0.5f)));
+                ImGui::SetNextItemWidth(combo_w);
+                if (ImGui::BeginCombo("##l_res", preview)) {
+                    for (int i = 0; i < kNumResPresets; ++i) {
+                        bool sel = (i == cur_idx);
+                        if (ImGui::Selectable(kResPresets[i].label, sel)) {
+                            echo_menu_set_window_size(kResPresets[i].w, kResPresets[i].h);
+                        }
+                        if (sel) ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
+                ImGui::EndDisabled();
+                ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 38.0f * scale) + 6.0f * scale));
+                echo_ui::draw_row_divider();
+                ImGui::Dummy(ImVec2(0, 6.0f * scale));
             }
 
             bool unlock60 = flag_exists("60fps");
-            if (ImGui::Checkbox("Unlock 60 FPS", &unlock60)) {
+            if (echo_ui::setting_toggle_row("##l_60fps", "Unlock 60 FPS",
+                                            "Runs at 60 FPS instead of the Switch 30 FPS cap.",
+                                            &unlock60, false, fonts, scale, false)) {
                 set_flag_file("60fps", unlock60);
             }
 
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
-            if (ImGui::Button("Back", ImVec2(110.0f * scale, 38.0f * scale))) {
+            if (echo_ui::secondary_button("Back", ImVec2(104.0f * scale, 38.0f * scale))) {
                 page = Page::MAIN;
             }
 

@@ -13,6 +13,7 @@
 typedef struct {
     char name[256];
     char root[1024];
+    int kind;  /* 0 = LayeredFS, 1 = UE4SS (Lua), 2 = Hybrid (UE4SS + LayeredFS) */
     bool enabled;
 } ModEntry;
 
@@ -115,10 +116,28 @@ static void scan_mods_locked(void) {
         char romfs_sub[1200];
         snprintf(romfs_sub, sizeof romfs_sub, "%s/romfs", mod_path);
         struct stat rst;
-        if (stat(romfs_sub, &rst) == 0 && S_ISDIR(rst.st_mode)) {
+        bool has_romfs = (stat(romfs_sub, &rst) == 0 && S_ISDIR(rst.st_mode));
+        if (has_romfs) {
             snprintf(m->root, sizeof m->root, "%s", romfs_sub);
         } else {
             snprintf(m->root, sizeof m->root, "%s", mod_path);
+        }
+
+        char lua_sub[1200];
+        struct stat lst;
+        snprintf(lua_sub, sizeof lua_sub, "%s/Scripts/main.lua", mod_path);
+        bool has_lua = (stat(lua_sub, &lst) == 0 && S_ISREG(lst.st_mode));
+        if (!has_lua) {
+            snprintf(lua_sub, sizeof lua_sub, "%s/scripts/main.lua", mod_path);
+            has_lua = (stat(lua_sub, &lst) == 0 && S_ISREG(lst.st_mode));
+        }
+
+        if (has_lua && has_romfs) {
+            m->kind = 2;
+        } else if (has_lua) {
+            m->kind = 1;
+        } else {
+            m->kind = 0;
         }
         m->enabled = !is_name_in_disabled_file(m->name);
     }
@@ -128,8 +147,9 @@ static void scan_mods_locked(void) {
         qsort(g_mods, (size_t)g_mod_count, sizeof(ModEntry), cmp_mod_entry);
     }
     for (int i = 0; i < g_mod_count; i++) {
-        LOG("[fs] mod[%d] '%s' (%s) -> %s\n",
-            i, g_mods[i].name, g_mods[i].enabled ? "enabled" : "disabled", g_mods[i].root);
+        const char *kstr = (g_mods[i].kind == 2) ? "hybrid" : (g_mods[i].kind == 1) ? "ue4ss" : "layeredfs";
+        LOG("[fs] mod[%d] '%s' [%s] (%s) -> %s\n",
+            i, g_mods[i].name, kstr, g_mods[i].enabled ? "enabled" : "disabled", g_mods[i].root);
     }
     g_mods_loaded = true;
 }
@@ -167,6 +187,14 @@ bool echo_fs_mod_enabled(int index) {
     bool en = (index >= 0 && index < g_mod_count) ? g_mods[index].enabled : false;
     pthread_mutex_unlock(&g_mods_mu);
     return en;
+}
+
+int echo_fs_mod_kind(int index) {
+    ensure_mods_loaded();
+    pthread_mutex_lock(&g_mods_mu);
+    int k = (index >= 0 && index < g_mod_count) ? g_mods[index].kind : 0;
+    pthread_mutex_unlock(&g_mods_mu);
+    return k;
 }
 
 void echo_fs_mod_set_enabled(int index, bool enabled) {

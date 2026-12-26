@@ -135,6 +135,10 @@ HLE_FUNC("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", hle_vi_create_lay
                                     SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                     win_w, win_h,
                                     wflags);
+        if (g_window) {
+            extern void echo_set_window_icon(SDL_Window *win);
+            echo_set_window_icon(g_window);
+        }
         if (start_fs && g_window) SDL_ShowCursor(SDL_DISABLE);
         LOG("[vi] created SDL2 Vulkan window %p %dx%d%s\n", (void *)g_window, win_w, win_h,
             start_fs ? " (fullscreen)" : "");
