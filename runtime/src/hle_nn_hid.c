@@ -426,8 +426,44 @@ HLE_FUNC("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", hle_hid_get_mouse_state
     pthread_mutex_unlock(&g_hid_mu);
 }
 
-HLE_FUNC("_ZN2nn3hid25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE", hle_hid_init_vib) { (void)c; }
-HLE_FUNC("_ZN2nn3hid18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14VibrationValueE", hle_hid_send_vib) { (void)c; }
+typedef struct {
+    float amplitude_low;
+    float frequency_low;
+    float amplitude_high;
+    float frequency_high;
+} NnVibrationValue;
+
+HLE_FUNC("_ZN2nn3hid25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE", hle_hid_init_vib) {
+    (void)c;
+}
+
+HLE_FUNC("_ZN2nn3hid18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14VibrationValueE", hle_hid_send_vib) {
+    const NnVibrationValue *v = (const NnVibrationValue *)(uintptr_t)c->x[1];
+    if (!v) return;
+    float lo = v->amplitude_low;
+    float hi = v->amplitude_high;
+    if (lo < 0.0f) lo = 0.0f; else if (lo > 1.0f) lo = 1.0f;
+    if (hi < 0.0f) hi = 0.0f; else if (hi > 1.0f) hi = 1.0f;
+    uint16_t low_freq  = (uint16_t)(lo * 65535.0f);
+    uint16_t high_freq = (uint16_t)(hi * 65535.0f);
+
+    static uint16_t s_last_lo = 0, s_last_hi = 0;
+    static Uint32 s_last_ms = 0;
+    Uint32 now = SDL_GetTicks();
+    if (low_freq == s_last_lo && high_freq == s_last_hi) {
+        if ((low_freq == 0 && high_freq == 0) || (now - s_last_ms) < 100u) return;
+    }
+    s_last_lo = low_freq;
+    s_last_hi = high_freq;
+    s_last_ms = now;
+
+    pthread_mutex_lock(&g_hid_mu);
+    if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
+        Uint32 dur = (low_freq || high_freq) ? 500u : 0u;
+        SDL_GameControllerRumble(g_pad, low_freq, high_freq, dur);
+    }
+    pthread_mutex_unlock(&g_hid_mu);
+}
 HLE_FUNC("_ZN2nn3hid18StartSixAxisSensorERKNS0_19SixAxisSensorHandleE", hle_hid_start_sixaxis) { (void)c; }
 HLE_FUNC("_ZN2nn3hid25SetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleERKNS0_22GyroscopeZeroDriftModeE", hle_hid_set_gyro) { (void)c; }
 HLE_FUNC("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19SixAxisSensorHandleE", hle_hid_get_sixaxis_states) {
