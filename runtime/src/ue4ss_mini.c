@@ -411,11 +411,13 @@ typedef struct {
 
 typedef struct {
     uint64_t obj;
+    int32_t internal_index;
 } UObjUD;
 
 typedef struct {
     uint64_t obj;
     uint64_t func;
+    int32_t obj_index;
 } UFuncUD;
 
 static pthread_mutex_t g_lua_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -482,6 +484,7 @@ void ue4ss_dump_ring(void) {
 static void push_uobj(lua_State *L, uint64_t obj) {
     UObjUD *ud = (UObjUD *)lua_newuserdata(L, sizeof(UObjUD));
     ud->obj = obj;
+    ud->internal_index = ue5_ptr_ok(obj) ? *(const int32_t *)(uintptr_t)(obj + 0x0cull) : -1;
     luaL_getmetatable(L, "UE4SS_UObject");
     lua_setmetatable(L, -2);
 }
@@ -1179,9 +1182,23 @@ static int ue5_obj_alive(uint64_t obj) {
     return cmp_idx != 0u; /* FName[0] == "None" -> destroyed/invalidated UObject */
 }
 
+static int ue5_uobj_index_alive(uint64_t obj, int32_t idx) {
+    if (!ue5_ptr_ok(obj) || idx < 0) return 0;
+    uint64_t objects = *(const uint64_t *)(uintptr_t)(UE5_GUOBJECTARRAY + 0x10ull);
+    int32_t num_elems = *(const int32_t *)(uintptr_t)(UE5_GUOBJECTARRAY + 0x24ull);
+    if (!ue5_ptr_ok(objects) || idx >= num_elems) return 0;
+    uint64_t chunk = *(const uint64_t *)(uintptr_t)(objects + (uint64_t)((uint32_t)idx >> 16) * 8ull);
+    if (!ue5_ptr_ok(chunk)) return 0;
+    uint64_t item = chunk + (uint64_t)((uint32_t)idx & 0xffffu) * 0x18ull;
+    if (*(const uint64_t *)(uintptr_t)item != obj) return 0;
+    int32_t flags = *(const int32_t *)(uintptr_t)(item + 8ull);
+    if (flags & 0x20000000) return 0; /* Unreachable / GC */
+    return ue5_obj_alive(obj);
+}
+
 static int l_ufunc_call(lua_State *L) {
     UFuncUD *fd = (UFuncUD *)lua_touserdata(L, lua_upvalueindex(1));
-    if (!fd || !ue5_obj_alive(fd->obj) || !ue5_ptr_ok(fd->func) || !g_cur_cpu) {
+    if (!fd || !ue5_uobj_index_alive(fd->obj, fd->obj_index) || !ue5_ptr_ok(fd->func) || !g_cur_cpu) {
         return 0;
     }
     uint16_t parms_size = *(const uint16_t *)(uintptr_t)(fd->func + UFUNC_PARMSSIZE_OFF);
@@ -1282,7 +1299,11 @@ static int l_ufunc_call(lua_State *L) {
     return ret_cnt;
 }
 
-static int l_uobj_is_valid(lua_State *L) { lua_pushboolean(L, ue5_obj_alive(check_uobj(L, 1))); return 1; }
+static int l_uobj_is_valid(lua_State *L) {
+    UObjUD *ud = (UObjUD *)luaL_checkudata(L, 1, "UE4SS_UObject");
+    lua_pushboolean(L, ud && ue5_uobj_index_alive(ud->obj, ud->internal_index));
+    return 1;
+}
 static int l_uobj_get_address(lua_State *L) { lua_pushnumber(L, (lua_Number)check_uobj(L, 1)); return 1; }
 static int l_uobj_get_fname(lua_State *L) {
     char buf[128] = {0}; ue5_obj_name(check_uobj(L, 1), buf, sizeof(buf)); push_fname_obj(L, buf); return 1;
@@ -1407,6 +1428,7 @@ static int l_uobj_index(lua_State *L) {
         UFuncUD *fd = (UFuncUD *)lua_newuserdata(L, sizeof(UFuncUD));
         fd->obj = obj;
         fd->func = func;
+        fd->obj_index = ue5_ptr_ok(obj) ? *(const int32_t *)(uintptr_t)(obj + 0x0cull) : -1;
         lua_pushcclosure(L, l_ufunc_call, 1);
         return 1;
     }
