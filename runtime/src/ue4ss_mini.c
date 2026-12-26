@@ -73,6 +73,17 @@ static int ue5_data_ptr_ok(uint64_t p) {
     return p >= 0x10000ull && p < 0x0000800000000000ull;
 }
 
+static uint64_t ue5_array_inner(uint64_t prop) {
+    if (!ue5_ptr_ok(prop)) return 0ull;
+    /* Confirmed in UE5 Switch build (e.g. SetDisplayEntryList.InList):
+     * FArrayProperty::Inner is at +0x78 (+0x70 holds padding/ArrayFlags). */
+    uint64_t c78 = *(const uint64_t *)(uintptr_t)(prop + 0x78ull);
+    if (ue5_ptr_ok(c78) && c78 >= 0x7000000000ull) return c78;
+    uint64_t c70 = *(const uint64_t *)(uintptr_t)(prop + 0x70ull);
+    if (ue5_ptr_ok(c70) && c70 >= 0x7000000000ull) return c70;
+    return 0ull;
+}
+
 static int ue5_decode_fname_num(uint32_t cmp_idx, uint32_t number, char *out, size_t out_cap) {
     if (!out || out_cap < 2) return 0;
     out[0] = '\0';
@@ -694,11 +705,8 @@ static void push_prop_value(lua_State *L, uint64_t prop, uint64_t addr) {
     } else if (strcmp(pcls, "SoftObjectProperty") == 0 || strcmp(pcls, "SoftClassProperty") == 0) {
         push_soft_obj(L, addr);
     } else if (strcmp(pcls, "ArrayProperty") == 0) {
-        uint64_t inner = *(const uint64_t *)(uintptr_t)(prop + 0x70ull);
-        if (!ue5_ptr_ok(inner)) {
-            inner = *(const uint64_t *)(uintptr_t)(prop + 0x78ull);
-        }
-        if (ue5_ptr_ok(inner)) {
+        uint64_t inner = ue5_array_inner(prop);
+        if (inner) {
             uint64_t *ud = (uint64_t *)lua_newuserdata(L, sizeof(uint64_t) * 2);
             ud[0] = addr;  /* TArray* { Data, Num, Max } */
             ud[1] = inner; /* FProperty* Inner */
@@ -936,9 +944,8 @@ static void write_prop_value(lua_State *L, int val_idx, uint64_t prop, uint64_t 
     } else if (strcmp(pcls, "ArrayProperty") == 0 && lua_istable(L, val_idx)) {
         /* Marshal a Lua array table into a temporary UE5 TArray (for UFunction parms only). */
         if (!tmp_wstr_out || !g_cur_cpu) return;
-        uint64_t inner = *(const uint64_t *)(uintptr_t)(prop + 0x70ull);
-        if (!ue5_ptr_ok(inner)) inner = *(const uint64_t *)(uintptr_t)(prop + 0x78ull);
-        if (!ue5_ptr_ok(inner)) return;
+        uint64_t inner = ue5_array_inner(prop);
+        if (!inner) return;
         int32_t esz = *(const int32_t *)(uintptr_t)(inner + FPROP_ELEMSIZE_OFF);
         int32_t count = (int32_t)lua_objlen(L, val_idx);
         if (esz <= 0 || esz > 4096 || count <= 0 || count > 4096) return;
@@ -1162,9 +1169,17 @@ static void push_struct_copy(lua_State *L, uint64_t prop, uint64_t addr) {
     lua_setmetatable(L, -2);
 }
 
+static int ue5_obj_alive(uint64_t obj) {
+    if (!ue5_ptr_ok(obj)) return 0;
+    uint64_t cls = *(const uint64_t *)(uintptr_t)(obj + UOBJ_CLASS_OFF);
+    if (!ue5_ptr_ok(cls)) return 0;
+    uint32_t cmp_idx = *(const uint32_t *)(uintptr_t)(obj + UOBJ_NAME_OFF);
+    return cmp_idx != 0u; /* FName[0] == "None" -> destroyed/invalidated UObject */
+}
+
 static int l_ufunc_call(lua_State *L) {
     UFuncUD *fd = (UFuncUD *)lua_touserdata(L, lua_upvalueindex(1));
-    if (!fd || !ue5_ptr_ok(fd->func) || !ue5_ptr_ok(fd->obj) || !g_cur_cpu) {
+    if (!fd || !ue5_obj_alive(fd->obj) || !ue5_ptr_ok(fd->func) || !g_cur_cpu) {
         return 0;
     }
     uint16_t parms_size = *(const uint16_t *)(uintptr_t)(fd->func + UFUNC_PARMSSIZE_OFF);
@@ -1241,9 +1256,8 @@ static int l_ufunc_call(lua_State *L) {
         if (strcmp(rpcls, "StructProperty") == 0) {
             push_struct_copy(L, ret_prop, (uint64_t)(uintptr_t)(parms + ret_off));
         } else if (strcmp(rpcls, "ArrayProperty") == 0) {
-            uint64_t inner = *(const uint64_t *)(uintptr_t)(ret_prop + 0x70ull);
-            if (!ue5_ptr_ok(inner)) inner = *(const uint64_t *)(uintptr_t)(ret_prop + 0x78ull);
-            if (ue5_ptr_ok(inner)) {
+            uint64_t inner = ue5_array_inner(ret_prop);
+            if (inner) {
                 /* Copy the 16-byte TArray header inline so it does not dangle after free(parms). */
                 uint64_t *ud = (uint64_t *)lua_newuserdata(L, sizeof(uint64_t) * 2 + 16);
                 uint8_t *hdr = (uint8_t *)(ud + 2);
@@ -1266,7 +1280,7 @@ static int l_ufunc_call(lua_State *L) {
     return ret_cnt;
 }
 
-static int l_uobj_is_valid(lua_State *L) { lua_pushboolean(L, ue5_ptr_ok(check_uobj(L, 1))); return 1; }
+static int l_uobj_is_valid(lua_State *L) { lua_pushboolean(L, ue5_obj_alive(check_uobj(L, 1))); return 1; }
 static int l_uobj_get_address(lua_State *L) { lua_pushnumber(L, (lua_Number)check_uobj(L, 1)); return 1; }
 static int l_uobj_get_fname(lua_State *L) {
     char buf[128] = {0}; ue5_obj_name(check_uobj(L, 1), buf, sizeof(buf)); push_fname_obj(L, buf); return 1;
