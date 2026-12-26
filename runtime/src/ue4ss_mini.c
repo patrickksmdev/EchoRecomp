@@ -2713,6 +2713,9 @@ void ue4ss_on_key_down(int sdl_scancode, uint16_t sdl_mod) {
     (void)sdl_scancode; (void)sdl_mod;
 }
 
+void ue4ss_dump_ring(void) {
+}
+
 #endif /* ECHO_HAVE_LUAJIT */
 
 static int ue4ss_collect_mod_dirs(char dirs[2][1024]) {
