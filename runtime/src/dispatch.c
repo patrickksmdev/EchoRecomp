@@ -2973,6 +2973,20 @@ void rt_dispatch(Cpu *c) {
               (unsigned long long)pc, sym ? sym : "?", (unsigned long long)off,
               (unsigned long long)c->x[30]);
     }
+    if (pc == 0x7101472d10ull) {
+        extern volatile int g_ue4ss_hook_active;
+        if (g_ue4ss_hook_active) {
+            extern int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn);
+            if (ue4ss_on_process_event(c, fn)) return;
+        }
+    }
+    {
+        extern volatile int g_ue4ss_native_hook_count;
+        if (__builtin_expect(g_ue4ss_native_hook_count > 0, 0)) {
+            extern int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn);
+            if (ue4ss_on_native_hook(c, pc, fn)) return;
+        }
+    }
     fn(c);
 }
 

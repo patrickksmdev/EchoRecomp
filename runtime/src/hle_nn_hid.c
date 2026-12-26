@@ -1,6 +1,9 @@
 #include "hle.h"
+#include "rt.h"
+#include "ue4ss_mini.h"
 #include <SDL.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -95,6 +98,7 @@ static void hid_poll_locked(void) {
     uint64_t t = now_ns();
     if (t - g_last_poll_ns < 4000000ull) return;
     g_last_poll_ns = t;
+    ue4ss_mini_tick(t);
 
     if (!SDL_WasInit(SDL_INIT_GAMECONTROLLER)) {
         SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
@@ -118,6 +122,8 @@ static void hid_poll_locked(void) {
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
                    echo_menu_is_open()) {
             echo_menu_close();
+        } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && !echo_menu_is_open()) {
+            ue4ss_on_key_down((int)ev.key.keysym.scancode, (uint16_t)ev.key.keysym.mod);
         } else if (echo_menu_is_open()) {
             echo_menu_push_event(&ev);
         }

@@ -11,6 +11,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED sdl2)
 pkg_check_modules(VULKAN REQUIRED vulkan)
 pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)
+pkg_check_modules(LUAJIT luajit)
 
 add_subdirectory(runtime/recompiler)
 
@@ -69,6 +70,7 @@ add_executable(echo_recomp
     runtime/src/hle_nn_hid.c
     runtime/src/hle_movie.c
     runtime/src/niagara_vm.c
+    runtime/src/ue4ss_mini.c
     runtime/src/nnsdk_compat.cpp
     ${IMGUI_SOURCES}
     ${NVN_SOURCES}
@@ -91,3 +93,8 @@ target_link_libraries(echo_recomp PRIVATE
     m
     dl
 )
+if(LUAJIT_FOUND)
+    target_compile_definitions(echo_recomp PRIVATE ECHO_HAVE_LUAJIT=1)
+    target_include_directories(echo_recomp PRIVATE ${LUAJIT_INCLUDE_DIRS})
+    target_link_libraries(echo_recomp PRIVATE ${LUAJIT_LIBRARIES})
+endif()

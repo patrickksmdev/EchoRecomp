@@ -202,9 +202,31 @@ static void join_rel(char *out, size_t n, const char *root, const char *rel) {
     }
 }
 
+static bool is_ue4ss_mod_host_path(const char *rel) {
+    if (!rel || !rel[0] || strstr(rel, "..") != NULL) return false;
+    return strstr(rel, "ue4ss/Mods/") != NULL || strstr(rel, "/mods/") != NULL ||
+           strncmp(rel, "mods/", 5) == 0;
+}
+
 static bool resolve_rom_path(const char *rel, char *out, size_t n, const char **out_mod) {
+    /* Allow UE4SS Lua mods (e.g. ImportFileAsTexture2D) to read host files inside mods/ or ue4ss/Mods/. */
+    if (is_ue4ss_mod_host_path(rel)) {
+        char abs_cand[1024];
+        if (rel[0] == '/') snprintf(abs_cand, sizeof abs_cand, "%s", rel);
+        else snprintf(abs_cand, sizeof abs_cand, "/%s", rel);
+        struct stat st;
+        if (stat(abs_cand, &st) == 0 && S_ISREG(st.st_mode)) {
+            snprintf(out, n, "%s", abs_cand);
+            if (out_mod) *out_mod = "ue4ss";
+            return true;
+        }
+    }
+
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
+    const char *paks_prefix = "FFRS/Content/Paks/";
+    bool is_paks = (rel && strncmp(rel, paks_prefix, strlen(paks_prefix)) == 0);
+    const char *paks_rel = is_paks ? (rel + strlen(paks_prefix)) : NULL;
     for (int i = g_mod_count - 1; i >= 0; i--) {
         if (!g_mods[i].enabled) continue;
         char candidate[1024];
@@ -215,6 +237,19 @@ static bool resolve_rom_path(const char *rel, char *out, size_t n, const char **
             if (out_mod) *out_mod = g_mods[i].name;
             pthread_mutex_unlock(&g_mods_mu);
             return true;
+        }
+        /* Also map unified PC mod layouts: <mod>/Paks/~mods/<file> and <mod>/Paks/<file> */
+        if (is_paks && paks_rel && paks_rel[0]) {
+            const char *alt_subs[2] = { "Paks/~mods", "Paks" };
+            for (int a = 0; a < 2; a++) {
+                snprintf(candidate, sizeof candidate, "%s/%s/%s", g_mods[i].root, alt_subs[a], paks_rel);
+                if (stat(candidate, &st) == 0) {
+                    snprintf(out, n, "%s", candidate);
+                    if (out_mod) *out_mod = g_mods[i].name;
+                    pthread_mutex_unlock(&g_mods_mu);
+                    return true;
+                }
+            }
         }
     }
     pthread_mutex_unlock(&g_mods_mu);
@@ -464,6 +499,7 @@ HLE_FUNC("_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", hle_fs_open_dir
         if (any_exists) merged_dir_add_layer(od, base_dir);
 
         pthread_mutex_lock(&g_mods_mu);
+        bool is_paks_dir = (rel && (strcmp(rel, "FFRS/Content/Paks") == 0 || strcmp(rel, "FFRS/Content/Paks/") == 0));
         for (int i = 0; i < g_mod_count; i++) {
             if (!g_mods[i].enabled) continue;
             char mdir[1024];
@@ -471,6 +507,16 @@ HLE_FUNC("_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", hle_fs_open_dir
             if (stat(mdir, &st) == 0 && S_ISDIR(st.st_mode)) {
                 any_exists = true;
                 merged_dir_add_layer(od, mdir);
+            }
+            if (is_paks_dir) {
+                const char *alt_subs[2] = { "Paks", "Paks/~mods" };
+                for (int a = 0; a < 2; a++) {
+                    snprintf(mdir, sizeof mdir, "%s/%s", g_mods[i].root, alt_subs[a]);
+                    if (stat(mdir, &st) == 0 && S_ISDIR(st.st_mode)) {
+                        any_exists = true;
+                        merged_dir_add_layer(od, mdir);
+                    }
+                }
             }
         }
         pthread_mutex_unlock(&g_mods_mu);
