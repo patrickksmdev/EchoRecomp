@@ -2449,8 +2449,10 @@ int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn) {
     uint64_t func = g_hooks[matched_idx].func_obj;
     if (!ue5_ptr_ok(stack) || !ue5_ptr_ok(func)) return 0;
 
+    uint64_t stack_obj = *(const uint64_t *)(uintptr_t)(stack + 0x18ull);
     uint64_t orig_code = *(const uint64_t *)(uintptr_t)(stack + 0x20ull);
     uint64_t orig_locals = *(const uint64_t *)(uintptr_t)(stack + 0x28ull);
+    uint64_t orig_mrpa = *(const uint64_t *)(uintptr_t)(stack + 0x38ull);
     uint64_t orig_pchain = *(const uint64_t *)(uintptr_t)(stack + 0x88ull);
     uint16_t psz = *(const uint16_t *)(uintptr_t)(func + UFUNC_PARMSSIZE_OFF);
 
@@ -2464,13 +2466,16 @@ int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn) {
         Cpu *prev_cpu = g_cur_cpu;
         g_cur_cpu = c;
         g_in_lua = 1;
+        /* In EX_Context calls, parameter expressions belong to the caller (stack->Object),
+         * NOT the callee (ctx / x0). Passing ctx evaluates caller locals on the wrong object. */
+        uint64_t step_ctx = ue5_ptr_ok(stack_obj) ? stack_obj : ctx;
         uint64_t prop = *(const uint64_t *)(uintptr_t)(func + USTR_CHILDPROPS_OFF);
         for (int p = 0; p < 16 && ue5_ptr_ok(prop); p++) {
             uint64_t fl = *(const uint64_t *)(uintptr_t)(prop + FPROP_FLAGS_OFF);
             if ((fl & CPF_PARM) && !(fl & CPF_RETURNPARM)) {
                 int32_t off = *(const int32_t *)(uintptr_t)(prop + FPROP_OFFSET_OFF);
                 if (off >= 0 && off < (int32_t)psz) {
-                    call_guest_fn(UE5_FFRAME_STEP, stack, ctx, (uint64_t)(uintptr_t)(stack_parms + off), NULL);
+                    call_guest_fn(UE5_FFRAME_STEP, stack, step_ctx, (uint64_t)(uintptr_t)(stack_parms + off), NULL);
                 }
             }
             prop = *(const uint64_t *)(uintptr_t)(prop + FFIELD_NEXT_OFF);
@@ -2525,10 +2530,12 @@ int ue4ss_on_native_hook(Cpu *c, uint64_t pc, GuestFn orig_fn) {
     if (stepped) {
         *(uint64_t *)(uintptr_t)(stack + 0x20ull) = 0ull;
         *(uint64_t *)(uintptr_t)(stack + 0x28ull) = parms_addr;
+        *(uint64_t *)(uintptr_t)(stack + 0x38ull) = 0ull;
         *(uint64_t *)(uintptr_t)(stack + 0x88ull) = *(const uint64_t *)(uintptr_t)(func + USTR_CHILDPROPS_OFF);
         orig_fn(c);
         *(uint64_t *)(uintptr_t)(stack + 0x20ull) = after_code;
         *(uint64_t *)(uintptr_t)(stack + 0x28ull) = orig_locals;
+        *(uint64_t *)(uintptr_t)(stack + 0x38ull) = orig_mrpa;
         *(uint64_t *)(uintptr_t)(stack + 0x88ull) = orig_pchain;
     } else {
         orig_fn(c);
