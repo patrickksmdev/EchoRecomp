@@ -19,6 +19,7 @@
     }
   ],
   "start": {
+    "opens": "game",
     "program": [
       "EchoRecomp-v0.5.0-x86_64.AppImage",
       "echo_recomp"
